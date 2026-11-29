@@ -1,0 +1,42 @@
+name: Keepalive
+
+# Prevents GitHub from auto-disabling scheduled workflows. Public-repo crons are
+# suspended after 60 days without a commit; this commits a tiny timestamp every
+# 10 days to keep the repo active, and re-enables the build workflow if GitHub
+# had already disabled it.
+
+on:
+  schedule:
+    - cron: '23 5 */10 * *'
+  workflow_dispatch:
+
+jobs:
+  keepalive:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Touch keepalive timestamp and commit
+        run: |
+          mkdir -p .github
+          date -u +"%Y-%m-%dT%H:%M:%SZ" > .github/last-keepalive.txt
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add .github/last-keepalive.txt
+          if git diff --staged --quiet; then
+            echo "Nothing to commit."
+          else
+            git commit -m "chore: keepalive to keep scheduled workflows active"
+            git push
+          fi
+
+      - name: Re-enable the build workflow if it was disabled
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh workflow enable "Build and Update Silo AIO Image" --repo "${{ github.repository }}" || true
