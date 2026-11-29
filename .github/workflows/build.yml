@@ -4,7 +4,9 @@ on:
   push:
     branches: [ "main" ]
   schedule:
-    - cron: '0 */2 * * *'
+    # Once daily at 04:17 UTC. Off-peak and off-the-hour so GitHub is less likely
+    # to drop the run; daily is ample for polling an upstream base image.
+    - cron: '17 4 * * *'
   workflow_dispatch:
 
 jobs:
