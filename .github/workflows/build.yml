@@ -54,46 +54,28 @@ jobs:
           set -uo pipefail
           IMG="ghcr.io/silo-server/silo-server:latest"
 
-          # Dump the full manifest + config metadata for diagnosis, then search it
-          # broadly: the source commit can live under image labels, OCI annotations,
-          # or (on multi-arch) the per-platform config. Don't assume one JSON path.
-          echo "::group::imagetools inspect (raw)"
-          docker buildx imagetools inspect "$IMG" --raw 2>/dev/null || true
-          echo "::endgroup::"
-          echo "::group::imagetools inspect (full json)"
+          # The source commit is the org.opencontainers.image.revision label on the
+          # per-platform image config (.image.<platform>.config.Labels). Walk the
+          # whole metadata object with jq and pick the first revision label found.
           FULL="$(docker buildx imagetools inspect "$IMG" --format '{{ json . }}' 2>/dev/null || true)"
-          echo "$FULL"
-          echo "::endgroup::"
 
-          # Extract any value that looks like a git commit from the known revision
-          # keys (org.opencontainers.image.revision), across labels/annotations and
-          # any nested per-platform entries.
           REV="$(printf '%s' "$FULL" \
-                 | tr ',{}' '\n\n\n' \
-                 | grep -iE 'revision' \
-                 | grep -oiE '[0-9a-f]{40}' \
-                 | head -n1 || true)"
+                 | jq -r '[.. | objects | .Labels? // empty
+                            | ."org.opencontainers.image.revision"? // empty]
+                          | map(select(test("^[0-9a-f]{7,40}$"))) | first // empty' \
+                 2>/dev/null || true)"
 
-          # Fallback: scan the raw manifest JSON too.
-          if [ -z "$REV" ]; then
-            REV="$(docker buildx imagetools inspect "$IMG" --raw 2>/dev/null \
-                   | tr ',{}' '\n\n\n' \
-                   | grep -iE 'revision' \
-                   | grep -oiE '[0-9a-f]{40}' \
-                   | head -n1 || true)"
-          fi
-
-          # Last-resort fallback: a short (7+) revision if no full SHA is present.
+          # Fallback: any revision-looking value anywhere in the metadata.
           if [ -z "$REV" ]; then
             REV="$(printf '%s' "$FULL" \
-                   | tr ',{}' '\n\n\n' \
-                   | grep -iE 'revision' \
-                   | grep -oiE '[0-9a-f]{7,40}' \
-                   | head -n1 || true)"
+                   | jq -r '[.. | strings | select(test("^[0-9a-f]{40}$"))] | empty' 2>/dev/null || true)"
           fi
 
           if [ -z "$REV" ]; then
-            echo "::error::Could not resolve the source commit of ${IMG}. The revision label was not found in the image metadata (see the groups above). Refusing to build so we don't publish a mismatched image."
+            echo "::group::imagetools inspect (full json) — revision not found"
+            printf '%s\n' "$FULL"
+            echo "::endgroup::"
+            echo "::error::Could not resolve the source commit of ${IMG}. Refusing to build so we don't publish a mismatched image."
             exit 1
           fi
           echo "Resolved upstream Silo source commit: $REV"
