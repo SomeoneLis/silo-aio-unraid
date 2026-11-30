@@ -47,6 +47,29 @@ jobs:
         if: env.SHOULD_BUILD == 'true'
         uses: docker/setup-buildx-action@v3
 
+      - name: Resolve Upstream Silo Source Commit
+        if: env.SHOULD_BUILD == 'true'
+        id: resolve
+        run: |
+          set -euo pipefail
+          IMG="ghcr.io/silo-server/silo-server:latest"
+          # Official images stamp their source commit in the OCI revision label.
+          REV="$(docker buildx imagetools inspect "$IMG" --format '{{ json .Image }}' 2>/dev/null \
+                 | grep -oE '"org.opencontainers.image.revision":"[0-9a-f]{7,40}"' \
+                 | head -n1 | grep -oE '[0-9a-f]{7,40}' || true)"
+          if [ -z "$REV" ]; then
+            # Fallback: some images expose it on the config object directly.
+            REV="$(docker buildx imagetools inspect "$IMG" --format '{{ json . }}' 2>/dev/null \
+                   | grep -oE '"org.opencontainers.image.revision":"[0-9a-f]{7,40}"' \
+                   | head -n1 | grep -oE '[0-9a-f]{7,40}' || true)"
+          fi
+          if [ -z "$REV" ]; then
+            echo "::error::Could not resolve the source commit of ${IMG}. Refusing to build so we don't publish a mismatched image."
+            exit 1
+          fi
+          echo "Resolved upstream Silo source commit: $REV"
+          echo "SILO_REF=$REV" >> "$GITHUB_OUTPUT"
+
       - name: Log in to GitHub Container Registry
         if: env.SHOULD_BUILD == 'true'
         uses: docker/login-action@v3
@@ -61,6 +84,8 @@ jobs:
         with:
           context: .
           push: true
+          build-args: |
+            SILO_REF=${{ steps.resolve.outputs.SILO_REF }}
           tags: |
             ghcr.io/${{ env.REPO_OWNER }}/silo-aio:latest
           cache-from: type=gha
