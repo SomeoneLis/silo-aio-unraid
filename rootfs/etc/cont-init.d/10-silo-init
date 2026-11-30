@@ -33,9 +33,11 @@ load_or_create_key() {
 SECRET_KEY="$(load_or_create_key /var/lib/silo/secret.key 48 "$SECRET_KEY")"
 MEILI_MASTER_KEY="$(load_or_create_key /var/lib/silo/meili.key 48 "$MEILI_MASTER_KEY")"
 PG_PASSWORD="$(load_or_create_key /var/lib/silo/pgpass.key 32 "$PG_PASSWORD")"
+# Password for the postgres bootstrap superuser. Never exposed to the app; used only
+# for provisioning. Set at cluster creation via initdb --pwfile.
 PG_SUPER_PASSWORD="$(load_or_create_key /var/lib/silo/pgsuper.key 32 "$PG_SUPER_PASSWORD")"
 
-# --- Write runtime environment ---
+# --- Write the resolved runtime environment to a file the service scripts source. ---
 RUNTIME_ENV="/var/lib/silo/.runtime-env"
 cat > "$RUNTIME_ENV" <<EOF
 export SECRET_KEY='${SECRET_KEY}'
@@ -46,12 +48,23 @@ export PORT='${PORT:-8090}'
 EOF
 chmod 600 "$RUNTIME_ENV" 2>/dev/null || true
 
-# --- Ownership ---
-chown postgres:postgres /var/lib/silo /var/lib/silo/postgres \
-    /var/lib/silo/redis /var/lib/silo/meilisearch /var/lib/silo/logs 2>/dev/null || true
+# --- Ownership: the postgres data dir MUST be fully owned by postgres, or pg_ctl
+#     cannot write postmaster.pid. Always enforce it (a recursive chown of just the
+#     cluster dir is cheap and correct); don't try to be clever about skipping it. ---
+chown postgres:postgres /var/lib/silo /var/lib/silo/redis \
+    /var/lib/silo/meilisearch /var/lib/silo/logs 2>/dev/null || true
+chown -R postgres:postgres "$PGDATA" 2>/dev/null || true
+
+# Verify the data dir is now owned and writable by postgres; fail loudly if not.
 if [ "$(stat -c '%U' "$PGDATA" 2>/dev/null)" != "postgres" ]; then
-    chown -R postgres:postgres "$PGDATA"
+    echo "FATAL: $PGDATA is not owned by the 'postgres' user and could not be fixed."
+    echo "       On the host, ensure the appdata path is writable and re-create the container,"
+    echo "       or run the Unraid 'Docker Safe New Permissions' / appdata permissions tool."
+    exit 1
 fi
+
+# PostgreSQL requires the data directory to be mode 0700 or 0750, or it refuses to start.
+chmod 700 "$PGDATA" 2>/dev/null || true
 
 # Truncate PostgreSQL log if larger than 50MB
 PG_LOG="$PGDATA/logfile"
@@ -61,21 +74,27 @@ if [ -f "$PG_LOG" ] && [ "$(stat -c%s "$PG_LOG" 2>/dev/null || echo 0)" -gt 5242
     chown postgres:postgres "$PG_LOG"
 fi
 
-# Initialize PostgreSQL 18 with scram-sha-256 auth and superuser pwfile on first run
+# Initialize PostgreSQL 18 with scram-sha-256 auth AND the superuser password in one
+# atomic step (first run only). --pwfile supplies the password so initdb can enable
+# password auth without a chicken-and-egg lockout, and without any 'trust' window.
 if [ ! -f "$PGDATA/PG_VERSION" ]; then
     echo "No valid database cluster found. Initializing PostgreSQL (scram-sha-256 auth)..."
     rm -rf "$PGDATA"/* "$PGDATA"/.* 2>/dev/null || true
     chown -R postgres:postgres "$PGDATA"
-    PWFILE="/tmp/.pgpass_init"
+
+    PWFILE="$(mktemp)"
     printf '%s' "$PG_SUPER_PASSWORD" > "$PWFILE"
     chown postgres:postgres "$PWFILE"
     chmod 600 "$PWFILE"
+
     su postgres -c "$PGBIN/initdb -D $PGDATA --locale=C.UTF-8 --encoding=UTF8 \
         --auth-local=scram-sha-256 --auth-host=scram-sha-256 --pwfile=$PWFILE"
+
     rm -f "$PWFILE"
 fi
 
-# --- Enforce hardened pg_hba.conf ---
+# --- Enforce a hardened pg_hba.conf on every boot (covers existing clusters too). ---
+# Only local socket and loopback TCP are allowed, and all require scram-sha-256.
 HBA="$PGDATA/pg_hba.conf"
 cat > "$HBA" <<'EOF'
 # Managed by silo-aio init. Password auth only; loopback-only.
@@ -91,7 +110,7 @@ if ! grep -q "^password_encryption = scram-sha-256" "$PGDATA/postgresql.conf" 2>
     echo "password_encryption = scram-sha-256" >> "$PGDATA/postgresql.conf"
 fi
 
-# Start PG temporarily to provision roles/db/extensions, then stop it
+# Start PG to provision roles/db/extensions, then stop it.
 su postgres -c "$PGBIN/pg_ctl -D $PGDATA -l $PGDATA/logfile -w start"
 
 until "$PGBIN/pg_isready" -h 127.0.0.1 -p 5432; do
@@ -99,32 +118,34 @@ until "$PGBIN/pg_isready" -h 127.0.0.1 -p 5432; do
   sleep 1
 done
 
-# Provision roles/database using PGPASSWORD
-export PGPASSWORD="$PG_SUPER_PASSWORD"
+# All provisioning connects over TCP as postgres with its password.
 PSQL_SUPER="$PGBIN/psql -h 127.0.0.1 -U postgres"
+run_super() {
+    su postgres -c "PGPASSWORD='$PG_SUPER_PASSWORD' $PSQL_SUPER $*"
+}
 
-# --- Provision the 'silo' role ---
-if ! su postgres -c "PGPASSWORD='$PG_SUPER_PASSWORD' $PSQL_SUPER -tAc \"SELECT 1 FROM pg_roles WHERE rolname='silo';\"" 2>/dev/null | grep -q 1; then
+# --- Provision the 'silo' role. Create if missing, then (re)apply password. ---
+if ! run_super "-tAc \"SELECT 1 FROM pg_roles WHERE rolname='silo';\"" | grep -q 1; then
     echo "Creating 'silo' role..."
-    su postgres -c "PGPASSWORD='$PG_SUPER_PASSWORD' $PSQL_SUPER -c \"CREATE USER silo WITH PASSWORD '${PG_PASSWORD}';\""
+    run_super "-c \"CREATE USER silo WITH PASSWORD '${PG_PASSWORD}';\""
 fi
-su postgres -c "PGPASSWORD='$PG_SUPER_PASSWORD' $PSQL_SUPER -c \"ALTER USER silo WITH PASSWORD '${PG_PASSWORD}';\""
+run_super "-c \"ALTER USER silo WITH PASSWORD '${PG_PASSWORD}';\""
 
-# --- Provision database ---
-if ! su postgres -c "PGPASSWORD='$PG_SUPER_PASSWORD' $PSQL_SUPER -tAc \"SELECT 1 FROM pg_database WHERE datname='silo';\"" 2>/dev/null | grep -q 1; then
+# --- Provision database. Only CREATE if it does not already exist. ---
+if ! run_super "-tAc \"SELECT 1 FROM pg_database WHERE datname='silo';\"" | grep -q 1; then
     echo "Creating 'silo' database..."
-    su postgres -c "PGPASSWORD='$PG_SUPER_PASSWORD' $PSQL_SUPER -c \"CREATE DATABASE silo OWNER silo;\""
+    run_super "-c \"CREATE DATABASE silo OWNER silo;\""
 fi
 
-# --- Wait until database accepts connections ---
-until su postgres -c "PGPASSWORD='$PG_SUPER_PASSWORD' $PSQL_SUPER -d silo -c 'SELECT 1;'" >/dev/null 2>&1; do
+# --- Wait until the 'silo' database really accepts connections before touching it. ---
+until run_super "-d silo -c 'SELECT 1;'" >/dev/null 2>&1; do
     echo "Waiting for 'silo' database to become available..."
     sleep 1
 done
 
-# --- Extensions and cleanup ---
-su postgres -c "PGPASSWORD='$PG_SUPER_PASSWORD' $PSQL_SUPER -d silo -c \"CREATE EXTENSION IF NOT EXISTS vector; CREATE EXTENSION IF NOT EXISTS citext;\"" || echo "WARNING: extension creation returned non-zero."
-su postgres -c "PGPASSWORD='$PG_SUPER_PASSWORD' $PSQL_SUPER -d silo -c \"DELETE FROM settings WHERE key = 'notifications.web_push.vapid_keypair';\"" 2>/dev/null || true
+# --- Extensions and cleanup. Guarded so a transient error can't abort init under set -e. ---
+run_super "-d silo -c \"CREATE EXTENSION IF NOT EXISTS vector; CREATE EXTENSION IF NOT EXISTS citext;\"" || echo "WARNING: extension creation returned non-zero."
+run_super "-d silo -c \"DELETE FROM settings WHERE key = 'notifications.web_push.vapid_keypair';\"" 2>/dev/null || true
 
 su postgres -c "$PGBIN/pg_ctl -D $PGDATA -m fast -w stop"
 
