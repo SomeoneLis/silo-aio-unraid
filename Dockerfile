@@ -14,7 +14,11 @@ FROM ghcr.io/silo-server/silo-server:latest AS silo-official
 # else in the image matches. If the patch does not apply cleanly, `git am`
 # fails and the whole build fails — we never publish an unpatched image.
 # =============================================================================
-FROM golang:1.26-trixie AS silo-build
+# golang:1 follows the newest Go release, and GOTOOLCHAIN=auto lets Go fetch
+# the exact toolchain Silo's go.mod asks for (1.27.4 at build-3211), so a Go
+# bump upstream does not break this build. Bookworm matches the runtime stage
+# below, so the CGO binary links against the same glibc and libvips.
+FROM golang:1-bookworm AS silo-build
 
 ARG SILO_REPO=https://github.com/Silo-Server/silo-server.git
 # Source commit to build. Resolved and passed by the CI workflow to match the
@@ -26,6 +30,7 @@ ENV CGO_ENABLED=1
 # internal/apiv2 is memory-hungry; constrain parallelism and GC to avoid OOM.
 ENV GOFLAGS=-p=1
 ENV GOGC=25
+ENV GOTOOLCHAIN=auto
 
 # Build deps: libvips for CGO, node + pnpm for the web frontend, git for am.
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -44,7 +49,13 @@ RUN git clone "${SILO_REPO}" . \
 
 COPY patches/silo-livetv-bridge.patch /tmp/silo-livetv-bridge.patch
 # git am fails the build if the patch no longer applies to this commit.
-RUN git am /tmp/silo-livetv-bridge.patch
+# --3way lets it apply when upstream only moved the surrounding lines.
+RUN git am --3way /tmp/silo-livetv-bridge.patch
+
+# The bridge's own tests, including the check that every upstream route it
+# extends still exists. A failure stops the build instead of publishing an
+# image whose Live TV quietly lost a route.
+RUN go test -count=1 -run 'LiveTV|Live' ./internal/jellycompat/
 
 # Build the web frontend (official frontend stage uses pnpm in web/).
 RUN if [ -f web/package.json ]; then \
@@ -53,7 +64,7 @@ RUN if [ -f web/package.json ]; then \
 
 # Build the patched silo binary. revisionOverride stamps the source commit.
 RUN REV="$(git rev-parse HEAD)" \
-    && go build -ldflags "-X silo/internal/buildinfo.revisionOverride=${REV}" \
+    && go build -ldflags "-X github.com/Silo-Server/silo-server/internal/buildinfo.revisionOverride=${REV}" \
         -o /silo ./cmd/silo/ \
     && /silo --version 2>/dev/null || true
 

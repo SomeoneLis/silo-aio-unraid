@@ -1,4 +1,4 @@
-From 684843758bf0c19ffeccae1585a255e6466a5412 Mon Sep 17 00:00:00 2001
+From 73349f058f0885a85f5a58c6d63d9c9832940916 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Sat, 7 Nov 2026 22:18:25 +0000
 Subject: [PATCH 1/2] Live TV bridge for Jellyfin clients (from
@@ -41,15 +41,17 @@ Subject: [PATCH 1/2] Live TV bridge for Jellyfin clients (from
  internal/jellycompat/livetv_programs.go       | 301 ++++++
  internal/jellycompat/livetv_provider.go       | 678 ++++++++++++++
  internal/jellycompat/livetv_provider_test.go  | 882 ++++++++++++++++++
+ internal/jellycompat/livetv_routes.go         | 152 +++
+ internal/jellycompat/livetv_routes_test.go    |  39 +
  internal/jellycompat/livetv_sessions.go       | 217 +++++
  internal/jellycompat/livetv_sessions_test.go  | 199 ++++
  internal/jellycompat/livetv_stream.go         | 851 +++++++++++++++++
  internal/jellycompat/livetv_stream_test.go    | 859 +++++++++++++++++
  internal/jellycompat/livetv_watch_test.go     | 115 +++
  internal/jellycompat/path_normalization.go    |   2 +
- internal/jellycompat/router.go                |  72 +-
+ internal/jellycompat/router.go                |  11 +
  internal/jellycompat/server.go                |   3 +
- 44 files changed, 9956 insertions(+), 22 deletions(-)
+ 46 files changed, 10108 insertions(+)
  create mode 100644 docs/contracts/livetv-v1/contract.md
  create mode 100644 docs/contracts/livetv-v1/fixtures/channels.json
  create mode 100644 docs/contracts/livetv-v1/fixtures/info.json
@@ -80,6 +82,8 @@ Subject: [PATCH 1/2] Live TV bridge for Jellyfin clients (from
  create mode 100644 internal/jellycompat/livetv_programs.go
  create mode 100644 internal/jellycompat/livetv_provider.go
  create mode 100644 internal/jellycompat/livetv_provider_test.go
+ create mode 100644 internal/jellycompat/livetv_routes.go
+ create mode 100644 internal/jellycompat/livetv_routes_test.go
  create mode 100644 internal/jellycompat/livetv_sessions.go
  create mode 100644 internal/jellycompat/livetv_sessions_test.go
  create mode 100644 internal/jellycompat/livetv_stream.go
@@ -87,10 +91,10 @@ Subject: [PATCH 1/2] Live TV bridge for Jellyfin clients (from
  create mode 100644 internal/jellycompat/livetv_watch_test.go
 
 diff --git a/cmd/silo/main.go b/cmd/silo/main.go
-index 01c3a4a..08995ad 100644
+index f7915697..5ba4836a 100644
 --- a/cmd/silo/main.go
 +++ b/cmd/silo/main.go
-@@ -4175,6 +4175,24 @@ func main() {
+@@ -4580,6 +4580,24 @@ func main() {
  			}
  		}
  
@@ -117,7 +121,7 @@ index 01c3a4a..08995ad 100644
  		compatTerminalRecoveryReady = compat.StartBackgroundTasks(context.Background())
 diff --git a/docs/contracts/livetv-v1/contract.md b/docs/contracts/livetv-v1/contract.md
 new file mode 100644
-index 0000000..0dd08b3
+index 00000000..0dd08b3b
 --- /dev/null
 +++ b/docs/contracts/livetv-v1/contract.md
 @@ -0,0 +1,109 @@
@@ -232,7 +236,7 @@ index 0000000..0dd08b3
 +  unfavorited channel to `autoFavorites` (`{channelId:true}`), as the web app does.
 diff --git a/docs/contracts/livetv-v1/fixtures/channels.json b/docs/contracts/livetv-v1/fixtures/channels.json
 new file mode 100644
-index 0000000..552a19e
+index 00000000..552a19e0
 --- /dev/null
 +++ b/docs/contracts/livetv-v1/fixtures/channels.json
 @@ -0,0 +1,36 @@
@@ -274,14 +278,14 @@ index 0000000..552a19e
 +]
 diff --git a/docs/contracts/livetv-v1/fixtures/info.json b/docs/contracts/livetv-v1/fixtures/info.json
 new file mode 100644
-index 0000000..008fe44
+index 00000000..008fe441
 --- /dev/null
 +++ b/docs/contracts/livetv-v1/fixtures/info.json
 @@ -0,0 +1 @@
 +{"contractVersion":1,"name":"Dispatcharr","streamHosts":["dispatcharr.example:9191"]}
 diff --git a/docs/contracts/livetv-v1/fixtures/preferences_v1.json b/docs/contracts/livetv-v1/fixtures/preferences_v1.json
 new file mode 100644
-index 0000000..6ae4df0
+index 00000000..6ae4df07
 --- /dev/null
 +++ b/docs/contracts/livetv-v1/fixtures/preferences_v1.json
 @@ -0,0 +1,21 @@
@@ -308,7 +312,7 @@ index 0000000..6ae4df0
 +}
 diff --git a/docs/contracts/livetv-v1/fixtures/programs.json b/docs/contracts/livetv-v1/fixtures/programs.json
 new file mode 100644
-index 0000000..9ec1756
+index 00000000..9ec17565
 --- /dev/null
 +++ b/docs/contracts/livetv-v1/fixtures/programs.json
 @@ -0,0 +1,43 @@
@@ -357,21 +361,21 @@ index 0000000..9ec1756
 +}
 diff --git a/docs/contracts/livetv-v1/fixtures/stream_redirect.json b/docs/contracts/livetv-v1/fixtures/stream_redirect.json
 new file mode 100644
-index 0000000..8e39ff0
+index 00000000..8e39ff07
 --- /dev/null
 +++ b/docs/contracts/livetv-v1/fixtures/stream_redirect.json
 @@ -0,0 +1 @@
 +{"url":"http://dispatcharr.example:9191/proxy/ts/stream/abc","container":"ts","mode":"redirect"}
 diff --git a/docs/contracts/livetv-v1/fixtures/stream_server.json b/docs/contracts/livetv-v1/fixtures/stream_server.json
 new file mode 100644
-index 0000000..cb59641
+index 00000000..cb596418
 --- /dev/null
 +++ b/docs/contracts/livetv-v1/fixtures/stream_server.json
 @@ -0,0 +1 @@
 +{"url":"http://xtream.example/live/u/p/42.m3u8","container":"hls","mode":"server"}
 diff --git a/docs/contracts/livetv-v1/schema.json b/docs/contracts/livetv-v1/schema.json
 new file mode 100644
-index 0000000..fb256df
+index 00000000..fb256df7
 --- /dev/null
 +++ b/docs/contracts/livetv-v1/schema.json
 @@ -0,0 +1,250 @@
@@ -626,7 +630,7 @@ index 0000000..fb256df
 +  }
 +}
 diff --git a/internal/jellycompat/handlers_auth.go b/internal/jellycompat/handlers_auth.go
-index 1218fde..1cfc7bb 100644
+index 1218fde0..1cfc7bb7 100644
 --- a/internal/jellycompat/handlers_auth.go
 +++ b/internal/jellycompat/handlers_auth.go
 @@ -180,6 +180,7 @@ type AuthHandler struct {
@@ -638,7 +642,7 @@ index 1218fde..1cfc7bb 100644
  	avatars *compatUserAvatars
  }
 diff --git a/internal/jellycompat/handlers_images.go b/internal/jellycompat/handlers_images.go
-index 2d5ecc6..6c4ccf4 100644
+index 2d5ecc66..6c4ccf46 100644
 --- a/internal/jellycompat/handlers_images.go
 +++ b/internal/jellycompat/handlers_images.go
 @@ -69,6 +69,8 @@ type ImagesHandler struct {
@@ -673,7 +677,7 @@ index 2d5ecc6..6c4ccf4 100644
  	// Person IDs, unsigned tags, and the process-wide artwork cache are public
  	// identifiers, not authority. Headshots require a signed tag (minted only
 diff --git a/internal/jellycompat/handlers_items.go b/internal/jellycompat/handlers_items.go
-index df810bc..fc548c9 100644
+index cfac3a25..8f72bd1d 100644
 --- a/internal/jellycompat/handlers_items.go
 +++ b/internal/jellycompat/handlers_items.go
 @@ -83,6 +83,8 @@ type ItemsHandler struct {
@@ -699,7 +703,7 @@ index df810bc..fc548c9 100644
  	if len(libraries)+len(items) > 1 {
  		order = h.loadUserViewOrder(ctx, session)
 diff --git a/internal/jellycompat/handlers_userconfig.go b/internal/jellycompat/handlers_userconfig.go
-index 77c0f32..1e855ca 100644
+index 77c0f320..1e855ca4 100644
 --- a/internal/jellycompat/handlers_userconfig.go
 +++ b/internal/jellycompat/handlers_userconfig.go
 @@ -32,6 +32,7 @@ func configurationKey(profileID string) string { return "jellycompat:configurati
@@ -711,10 +715,10 @@ index 77c0f32..1e855ca 100644
  		return dto, nil
  	}
 diff --git a/internal/jellycompat/idcodec.go b/internal/jellycompat/idcodec.go
-index 7bdc8d6..6945a32 100644
+index 59275436..1dd7ba3e 100644
 --- a/internal/jellycompat/idcodec.go
 +++ b/internal/jellycompat/idcodec.go
-@@ -29,6 +29,7 @@ const (
+@@ -30,6 +30,7 @@ const (
  	EncodedIDImageProxy  EncodedIDType = 9
  	EncodedIDCollection  EncodedIDType = 10
  	EncodedIDThemeSong   EncodedIDType = 11
@@ -724,7 +728,7 @@ index 7bdc8d6..6945a32 100644
  var (
 diff --git a/internal/jellycompat/livetv_contract.go b/internal/jellycompat/livetv_contract.go
 new file mode 100644
-index 0000000..0e5595c
+index 00000000..0e5595cd
 --- /dev/null
 +++ b/internal/jellycompat/livetv_contract.go
 @@ -0,0 +1,133 @@
@@ -863,7 +867,7 @@ index 0000000..0e5595c
 +}
 diff --git a/internal/jellycompat/livetv_contract_test.go b/internal/jellycompat/livetv_contract_test.go
 new file mode 100644
-index 0000000..987aa5a
+index 00000000..987aa5a8
 --- /dev/null
 +++ b/internal/jellycompat/livetv_contract_test.go
 @@ -0,0 +1,101 @@
@@ -970,7 +974,7 @@ index 0000000..987aa5a
 +}
 diff --git a/internal/jellycompat/livetv_env.go b/internal/jellycompat/livetv_env.go
 new file mode 100644
-index 0000000..05eba98
+index 00000000..05eba980
 --- /dev/null
 +++ b/internal/jellycompat/livetv_env.go
 @@ -0,0 +1,21 @@
@@ -997,7 +1001,7 @@ index 0000000..05eba98
 +}
 diff --git a/internal/jellycompat/livetv_folders.go b/internal/jellycompat/livetv_folders.go
 new file mode 100644
-index 0000000..c2032d9
+index 00000000..c2032d9b
 --- /dev/null
 +++ b/internal/jellycompat/livetv_folders.go
 @@ -0,0 +1,458 @@
@@ -1461,7 +1465,7 @@ index 0000000..c2032d9
 +}
 diff --git a/internal/jellycompat/livetv_folders_test.go b/internal/jellycompat/livetv_folders_test.go
 new file mode 100644
-index 0000000..65136e1
+index 00000000..65136e13
 --- /dev/null
 +++ b/internal/jellycompat/livetv_folders_test.go
 @@ -0,0 +1,263 @@
@@ -1730,7 +1734,7 @@ index 0000000..65136e1
 +}
 diff --git a/internal/jellycompat/livetv_forkguard_test.go b/internal/jellycompat/livetv_forkguard_test.go
 new file mode 100644
-index 0000000..175d0f3
+index 00000000..175d0f32
 --- /dev/null
 +++ b/internal/jellycompat/livetv_forkguard_test.go
 @@ -0,0 +1,209 @@
@@ -1945,7 +1949,7 @@ index 0000000..175d0f3
 +}
 diff --git a/internal/jellycompat/livetv_guide.go b/internal/jellycompat/livetv_guide.go
 new file mode 100644
-index 0000000..c7f22ed
+index 00000000..c7f22ed3
 --- /dev/null
 +++ b/internal/jellycompat/livetv_guide.go
 @@ -0,0 +1,736 @@
@@ -2687,7 +2691,7 @@ index 0000000..c7f22ed
 +}
 diff --git a/internal/jellycompat/livetv_guide_test.go b/internal/jellycompat/livetv_guide_test.go
 new file mode 100644
-index 0000000..8f434df
+index 00000000..8f434dfc
 --- /dev/null
 +++ b/internal/jellycompat/livetv_guide_test.go
 @@ -0,0 +1,260 @@
@@ -2953,7 +2957,7 @@ index 0000000..8f434df
 +}
 diff --git a/internal/jellycompat/livetv_handlers.go b/internal/jellycompat/livetv_handlers.go
 new file mode 100644
-index 0000000..7fd1d18
+index 00000000..7fd1d181
 --- /dev/null
 +++ b/internal/jellycompat/livetv_handlers.go
 @@ -0,0 +1,416 @@
@@ -3375,7 +3379,7 @@ index 0000000..7fd1d18
 +}
 diff --git a/internal/jellycompat/livetv_handlers_test.go b/internal/jellycompat/livetv_handlers_test.go
 new file mode 100644
-index 0000000..181a3f7
+index 00000000..181a3f72
 --- /dev/null
 +++ b/internal/jellycompat/livetv_handlers_test.go
 @@ -0,0 +1,601 @@
@@ -3982,7 +3986,7 @@ index 0000000..181a3f7
 +}
 diff --git a/internal/jellycompat/livetv_id.go b/internal/jellycompat/livetv_id.go
 new file mode 100644
-index 0000000..5ab6c95
+index 00000000..5ab6c95c
 --- /dev/null
 +++ b/internal/jellycompat/livetv_id.go
 @@ -0,0 +1,142 @@
@@ -4130,7 +4134,7 @@ index 0000000..5ab6c95
 +}
 diff --git a/internal/jellycompat/livetv_id_test.go b/internal/jellycompat/livetv_id_test.go
 new file mode 100644
-index 0000000..257e5ca
+index 00000000..257e5ca6
 --- /dev/null
 +++ b/internal/jellycompat/livetv_id_test.go
 @@ -0,0 +1,102 @@
@@ -4238,7 +4242,7 @@ index 0000000..257e5ca
 +}
 diff --git a/internal/jellycompat/livetv_mapping.go b/internal/jellycompat/livetv_mapping.go
 new file mode 100644
-index 0000000..e280965
+index 00000000..e2809650
 --- /dev/null
 +++ b/internal/jellycompat/livetv_mapping.go
 @@ -0,0 +1,221 @@
@@ -4465,7 +4469,7 @@ index 0000000..e280965
 +}
 diff --git a/internal/jellycompat/livetv_mapping_test.go b/internal/jellycompat/livetv_mapping_test.go
 new file mode 100644
-index 0000000..7fc677c
+index 00000000..7fc677c6
 --- /dev/null
 +++ b/internal/jellycompat/livetv_mapping_test.go
 @@ -0,0 +1,65 @@
@@ -4536,7 +4540,7 @@ index 0000000..7fc677c
 +}
 diff --git a/internal/jellycompat/livetv_peruser_test.go b/internal/jellycompat/livetv_peruser_test.go
 new file mode 100644
-index 0000000..3482b6f
+index 00000000..3482b6f3
 --- /dev/null
 +++ b/internal/jellycompat/livetv_peruser_test.go
 @@ -0,0 +1,221 @@
@@ -4763,7 +4767,7 @@ index 0000000..3482b6f
 +}
 diff --git a/internal/jellycompat/livetv_plugins.go b/internal/jellycompat/livetv_plugins.go
 new file mode 100644
-index 0000000..64d3b5b
+index 00000000..64d3b5bd
 --- /dev/null
 +++ b/internal/jellycompat/livetv_plugins.go
 @@ -0,0 +1,188 @@
@@ -4957,7 +4961,7 @@ index 0000000..64d3b5b
 +}
 diff --git a/internal/jellycompat/livetv_plugins_test.go b/internal/jellycompat/livetv_plugins_test.go
 new file mode 100644
-index 0000000..42cab81
+index 00000000..42cab81d
 --- /dev/null
 +++ b/internal/jellycompat/livetv_plugins_test.go
 @@ -0,0 +1,291 @@
@@ -5254,7 +5258,7 @@ index 0000000..42cab81
 +}
 diff --git a/internal/jellycompat/livetv_prefs.go b/internal/jellycompat/livetv_prefs.go
 new file mode 100644
-index 0000000..88804cd
+index 00000000..88804cdb
 --- /dev/null
 +++ b/internal/jellycompat/livetv_prefs.go
 @@ -0,0 +1,356 @@
@@ -5616,7 +5620,7 @@ index 0000000..88804cd
 +}
 diff --git a/internal/jellycompat/livetv_prefs_test.go b/internal/jellycompat/livetv_prefs_test.go
 new file mode 100644
-index 0000000..089976c
+index 00000000..089976ce
 --- /dev/null
 +++ b/internal/jellycompat/livetv_prefs_test.go
 @@ -0,0 +1,507 @@
@@ -6129,7 +6133,7 @@ index 0000000..089976c
 +}
 diff --git a/internal/jellycompat/livetv_programs.go b/internal/jellycompat/livetv_programs.go
 new file mode 100644
-index 0000000..57b49af
+index 00000000..57b49aff
 --- /dev/null
 +++ b/internal/jellycompat/livetv_programs.go
 @@ -0,0 +1,301 @@
@@ -6436,7 +6440,7 @@ index 0000000..57b49af
 +}
 diff --git a/internal/jellycompat/livetv_provider.go b/internal/jellycompat/livetv_provider.go
 new file mode 100644
-index 0000000..a8554c6
+index 00000000..a8554c6a
 --- /dev/null
 +++ b/internal/jellycompat/livetv_provider.go
 @@ -0,0 +1,678 @@
@@ -7120,7 +7124,7 @@ index 0000000..a8554c6
 +}
 diff --git a/internal/jellycompat/livetv_provider_test.go b/internal/jellycompat/livetv_provider_test.go
 new file mode 100644
-index 0000000..c8454f6
+index 00000000..c8454f6a
 --- /dev/null
 +++ b/internal/jellycompat/livetv_provider_test.go
 @@ -0,0 +1,882 @@
@@ -8006,9 +8010,212 @@ index 0000000..c8454f6
 +	}
 +	wg.Wait()
 +}
+diff --git a/internal/jellycompat/livetv_routes.go b/internal/jellycompat/livetv_routes.go
+new file mode 100644
+index 00000000..d886bb0f
+--- /dev/null
++++ b/internal/jellycompat/livetv_routes.go
+@@ -0,0 +1,152 @@
++// theramindex fork: how the Live TV bridge attaches to the compat router.
++//
++// The bridge extends some upstream routes (an item id can be a Live TV
++// channel, a report can be about a Live TV play) and adds its own. Upstream
++// route lines are left exactly as upstream writes them: each route group
++// gets one interceptor, which looks at the pattern chi matched and hands the
++// request to the Live TV wrapper registered for that pattern. The wrapper
++// falls back to the upstream handler for everything that is not Live TV.
++// This keeps the patch out of the route lists, where upstream changes most,
++// so it keeps applying across upstream releases.
++//
++// TestLiveTVOverridesMatchUpstreamRoutes fails when upstream renames or
++// drops one of these patterns, instead of Live TV silently losing a route.
++
++package jellycompat
++
++import (
++	"net/http"
++	"strings"
++
++	"github.com/go-chi/chi/v5"
++)
++
++// liveRouteKey is "METHOD pattern", the pattern as the compat router
++// registers it.
++type liveRouteKey string
++
++func liveRoute(method, pattern string) liveRouteKey {
++	return liveRouteKey(method + " " + pattern)
++}
++
++// liveAPIOverrides are the upstream routes of the authenticated API group
++// that Live TV extends.
++func (h *liveTVHandlers) liveAPIOverrides() map[liveRouteKey]func(http.HandlerFunc) http.HandlerFunc {
++	fav := func(add bool) func(http.HandlerFunc) http.HandlerFunc {
++		return func(next http.HandlerFunc) http.HandlerFunc { return h.wrapFavorite(next, add) }
++	}
++	report := func(kind liveReportKind) func(http.HandlerFunc) http.HandlerFunc {
++		return func(next http.HandlerFunc) http.HandlerFunc { return h.wrapPlaybackReport(next, kind) }
++	}
++	return map[liveRouteKey]func(http.HandlerFunc) http.HandlerFunc{
++		// Live TV view children and folders.
++		liveRoute(http.MethodGet, "/Items"):            h.wrapItems,
++		liveRoute(http.MethodGet, "/Users/{id}/Items"): h.wrapItems,
++		// Live TV views have no latest items.
++		liveRoute(http.MethodGet, "/Items/Latest"):            h.wrapLatest,
++		liveRoute(http.MethodGet, "/Users/{id}/Items/Latest"): h.wrapLatest,
++		// The Live TV view, channels and programmes as items.
++		liveRoute(http.MethodGet, "/Items/{id}"):                h.wrapItem,
++		liveRoute(http.MethodGet, "/Users/{userId}/Items/{id}"): h.wrapItem,
++		// Channel favourites.
++		liveRoute(http.MethodPost, "/UserFavoriteItems/{itemId}"):              fav(true),
++		liveRoute(http.MethodDelete, "/UserFavoriteItems/{itemId}"):            fav(false),
++		liveRoute(http.MethodPost, "/Users/{userId}/FavoriteItems/{itemId}"):   fav(true),
++		liveRoute(http.MethodDelete, "/Users/{userId}/FavoriteItems/{itemId}"): fav(false),
++		// Playback of a channel.
++		liveRoute(http.MethodGet, "/Items/{id}/PlaybackInfo"):                 h.wrapPlaybackInfo,
++		liveRoute(http.MethodPost, "/Items/{id}/PlaybackInfo"):                h.wrapPlaybackInfo,
++		liveRoute(http.MethodGet, "/Users/{userId}/Items/{id}/PlaybackInfo"):  h.wrapPlaybackInfo,
++		liveRoute(http.MethodPost, "/Users/{userId}/Items/{id}/PlaybackInfo"): h.wrapPlaybackInfo,
++		// Play reports keep the provider's connection slot.
++		liveRoute(http.MethodPost, "/Sessions/Playing"):          report(liveReportStart),
++		liveRoute(http.MethodPost, "/Sessions/Playing/Progress"): report(liveReportProgress),
++		liveRoute(http.MethodPost, "/Sessions/Playing/Ping"):     report(liveReportProgress),
++		liveRoute(http.MethodPost, "/Sessions/Playing/Stopped"):  report(liveReportStop),
++	}
++}
++
++// liveStreamOverrides are the upstream routes of the media group that Live
++// TV extends: a client may ask for a channel's direct stream URL.
++func (h *liveTVHandlers) liveStreamOverrides() map[liveRouteKey]func(http.HandlerFunc) http.HandlerFunc {
++	return map[liveRouteKey]func(http.HandlerFunc) http.HandlerFunc{
++		liveRoute(http.MethodHead, "/Videos/{id}/stream"):             h.wrapVideoStream,
++		liveRoute(http.MethodGet, "/Videos/{id}/stream"):              h.wrapVideoStream,
++		liveRoute(http.MethodHead, "/Videos/{id}/stream.{container}"): h.wrapVideoStream,
++		liveRoute(http.MethodGet, "/Videos/{id}/stream.{container}"):  h.wrapVideoStream,
++	}
++}
++
++// interceptAPI is middleware for the authenticated API group.
++func (h *liveTVHandlers) interceptAPI(next http.Handler) http.Handler {
++	if h == nil || h.bridge == nil {
++		return next
++	}
++	return liveIntercept(h.liveAPIOverrides(), next)
++}
++
++// interceptStreams is middleware for the media group.
++func (h *liveTVHandlers) interceptStreams(next http.Handler) http.Handler {
++	if h == nil || h.bridge == nil {
++		return next
++	}
++	return liveIntercept(h.liveStreamOverrides(), next)
++}
++
++// liveIntercept runs after chi has matched a route in the group (chi applies
++// a group's middleware to each of its endpoints), so the URL parameters the
++// wrappers read are already set.
++func liveIntercept(overrides map[liveRouteKey]func(http.HandlerFunc) http.HandlerFunc, next http.Handler) http.Handler {
++	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		if wrap, ok := overrides[liveRoute(r.Method, matchedPattern(r))]; ok {
++			wrap(next.ServeHTTP)(w, r)
++			return
++		}
++		next.ServeHTTP(w, r)
++	})
++}
++
++// matchedPattern is the pattern matched in this router: the last of chi's
++// route patterns, so a mount prefix in front of the compat router does not
++// matter.
++func matchedPattern(r *http.Request) string {
++	rctx := chi.RouteContext(r.Context())
++	if rctx == nil || len(rctx.RoutePatterns) == 0 {
++		return ""
++	}
++	p := rctx.RoutePatterns[len(rctx.RoutePatterns)-1]
++	if p != "/" {
++		p = strings.TrimSuffix(p, "/")
++	}
++	return p
++}
++
++// mountAPIRoutes adds the Live TV listing routes to the authenticated API
++// group. Nothing is mounted while Live TV is off.
++func (h *liveTVHandlers) mountAPIRoutes(r chi.Router) {
++	if h == nil {
++		return
++	}
++	r.Get("/LiveTv/Info", h.HandleInfo)
++	r.Get("/LiveTv/Channels", h.HandleChannels)
++	r.Get("/LiveTv/Channels/{id}", h.HandleChannel)
++	r.Get("/LiveTv/GuideInfo", h.HandleGuideInfo)
++	r.Get("/LiveTv/Programs", h.HandlePrograms)
++	r.Post("/LiveTv/Programs", h.HandlePrograms)
++	r.Get("/LiveTv/Programs/Recommended", h.HandleRecommendedPrograms)
++	r.Get("/LiveTv/Programs/{id}", h.HandleProgram)
++	r.Get("/LiveTv/Recordings", h.HandleEmptyList)
++	r.Get("/LiveTv/Recordings/Series", h.HandleEmptyList)
++	r.Get("/LiveTv/Timers", h.HandleEmptyList)
++	r.Get("/LiveTv/SeriesTimers", h.HandleEmptyList)
++}
++
++// mountStreamRoutes adds the Live TV HLS relay to the media group. Its URLs
++// carry MediaSourceId and PlaySessionId, which the group's auth grants.
++func (h *liveTVHandlers) mountStreamRoutes(r chi.Router) {
++	if h == nil {
++		return
++	}
++	r.Get("/Videos/{id}/live.m3u8", h.HandleLivePlaylist)
++	r.Get("/Videos/{id}/live/{token}", h.HandleLiveSegment)
++}
+diff --git a/internal/jellycompat/livetv_routes_test.go b/internal/jellycompat/livetv_routes_test.go
+new file mode 100644
+index 00000000..2455ebba
+--- /dev/null
++++ b/internal/jellycompat/livetv_routes_test.go
+@@ -0,0 +1,39 @@
++// theramindex fork: the Live TV interceptor only works while upstream keeps
++// the route patterns it extends.
++
++package jellycompat
++
++import (
++	"net/http"
++	"testing"
++
++	"github.com/go-chi/chi/v5"
++)
++
++// TestLiveTVOverridesMatchUpstreamRoutes fails when upstream renames or drops
++// a route that livetv_routes.go extends, so a refreshed patch cannot quietly
++// lose Live TV playback, favourites or listings.
++func TestLiveTVOverridesMatchUpstreamRoutes(t *testing.T) {
++	bridge, _ := newTestLiveTV(&fakeLiveTVRoutes{})
++	router := newGuardRouter(t, &librariesContentService{}, bridge, nil)
++	registered := map[liveRouteKey]bool{}
++	if err := chi.Walk(router, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
++		registered[liveRoute(method, route)] = true
++		return nil
++	}); err != nil {
++		t.Fatal(err)
++	}
++	h := &liveTVHandlers{}
++	for _, overrides := range []map[liveRouteKey]func(http.HandlerFunc) http.HandlerFunc{h.liveAPIOverrides(), h.liveStreamOverrides()} {
++		for key := range overrides {
++			if !registered[key] {
++				t.Errorf("upstream has no route %q any more; update livetv_routes.go", key)
++			}
++		}
++	}
++	for _, key := range []liveRouteKey{liveRoute(http.MethodGet, "/LiveTv/Channels"), liveRoute(http.MethodGet, "/Videos/{id}/live.m3u8")} {
++		if !registered[key] {
++			t.Errorf("Live TV route %q is not mounted", key)
++		}
++	}
++}
 diff --git a/internal/jellycompat/livetv_sessions.go b/internal/jellycompat/livetv_sessions.go
 new file mode 100644
-index 0000000..1df2dc2
+index 00000000..1df2dc20
 --- /dev/null
 +++ b/internal/jellycompat/livetv_sessions.go
 @@ -0,0 +1,217 @@
@@ -8231,7 +8438,7 @@ index 0000000..1df2dc2
 +}
 diff --git a/internal/jellycompat/livetv_sessions_test.go b/internal/jellycompat/livetv_sessions_test.go
 new file mode 100644
-index 0000000..3bb032a
+index 00000000..3bb032a9
 --- /dev/null
 +++ b/internal/jellycompat/livetv_sessions_test.go
 @@ -0,0 +1,199 @@
@@ -8436,7 +8643,7 @@ index 0000000..3bb032a
 +}
 diff --git a/internal/jellycompat/livetv_stream.go b/internal/jellycompat/livetv_stream.go
 new file mode 100644
-index 0000000..884cbfe
+index 00000000..884cbfeb
 --- /dev/null
 +++ b/internal/jellycompat/livetv_stream.go
 @@ -0,0 +1,851 @@
@@ -9293,7 +9500,7 @@ index 0000000..884cbfe
 +}
 diff --git a/internal/jellycompat/livetv_stream_test.go b/internal/jellycompat/livetv_stream_test.go
 new file mode 100644
-index 0000000..668f66d
+index 00000000..668f66d8
 --- /dev/null
 +++ b/internal/jellycompat/livetv_stream_test.go
 @@ -0,0 +1,859 @@
@@ -10158,7 +10365,7 @@ index 0000000..668f66d
 +}
 diff --git a/internal/jellycompat/livetv_watch_test.go b/internal/jellycompat/livetv_watch_test.go
 new file mode 100644
-index 0000000..ee1bf6e
+index 00000000..ee1bf6ed
 --- /dev/null
 +++ b/internal/jellycompat/livetv_watch_test.go
 @@ -0,0 +1,115 @@
@@ -10278,7 +10485,7 @@ index 0000000..ee1bf6e
 +	}
 +}
 diff --git a/internal/jellycompat/path_normalization.go b/internal/jellycompat/path_normalization.go
-index 0d1f696..48ab5ea 100644
+index 1a9eda24..40ab6950 100644
 --- a/internal/jellycompat/path_normalization.go
 +++ b/internal/jellycompat/path_normalization.go
 @@ -83,6 +83,8 @@ var compatPathSegments = map[string]string{
@@ -10291,10 +10498,10 @@ index 0d1f696..48ab5ea 100644
  
  func normalizeCompatPathMiddleware(next http.Handler) http.Handler {
 diff --git a/internal/jellycompat/router.go b/internal/jellycompat/router.go
-index 5598b15..d10e9a4 100644
+index 8fcbeae7..103c7678 100644
 --- a/internal/jellycompat/router.go
 +++ b/internal/jellycompat/router.go
-@@ -222,6 +222,13 @@ func NewRouter(deps Dependencies) chi.Router {
+@@ -247,6 +247,13 @@ func NewRouter(deps Dependencies) chi.Router {
  	imagesHandler.userAvatars = userAvatars
  	authHandler.avatars = userAvatars
  	displayPrefsHandler := NewDisplayPreferencesHandler(deps.UserStoreProvider)
@@ -10306,140 +10513,31 @@ index 5598b15..d10e9a4 100644
 +	}
 +	authHandler.liveTV = deps.LiveTV
  	recsHandler := NewRecommendationsHandler(deps.RecommendationReader, deps.ItemRepo, deps.DetailSvc, deps.UserDataService, deps.IDCodec, deps.Config, deps.AccessFilterFn)
+ 	recsHandler.mapper.ratings = shownRatings
  
- 	r.Get("/System/Info/Public", systemHandler.HandlePublicInfo)
-@@ -275,14 +282,14 @@ func NewRouter(deps Dependencies) chi.Router {
- 			}
- 			r.Get(compatMediaFoldersPath, itemsHandler.HandleMediaFolders)
- 			r.Get("/Users/{userId}/Views", itemsHandler.HandleViews)
--			r.Get("/Items", itemsHandler.HandleItems)
--			r.Get("/Users/{id}/Items", itemsHandler.HandleItems)
--			r.Get("/Items/Latest", itemsHandler.HandleLatest)
-+			r.Get("/Items", liveTV.wrapItems(itemsHandler.HandleItems))            // theramindex fork: Live TV view children
-+			r.Get("/Users/{id}/Items", liveTV.wrapItems(itemsHandler.HandleItems)) // theramindex fork: Live TV view children
-+			r.Get("/Items/Latest", liveTV.wrapLatest(itemsHandler.HandleLatest))   // theramindex fork: Live TV views have no latest items
- 			r.Get("/Items/Filters", itemsHandler.HandleFiltersStub)
- 			r.Get("/Items/Filters2", itemsHandler.HandleFilters2Stub)
- 			r.Get("/Items/Counts", itemsHandler.HandleItemCounts)
- 			r.Get("/Items/Suggestions", itemsHandler.HandleSuggestions)
--			r.Get("/Users/{id}/Items/Latest", itemsHandler.HandleLatest)
-+			r.Get("/Users/{id}/Items/Latest", liveTV.wrapLatest(itemsHandler.HandleLatest)) // theramindex fork: Live TV views have no latest items
- 			r.Get("/Items/{id}/Similar", itemsHandler.HandleSimilar)
- 			r.Get("/Movies/{id}/Similar", itemsHandler.HandleSimilar)
- 			r.Get("/Shows/{id}/Similar", itemsHandler.HandleSimilar)
-@@ -301,10 +308,10 @@ func NewRouter(deps Dependencies) chi.Router {
- 			r.Get("/Users/{userId}/Items/{id}/SpecialFeatures", itemsHandler.HandleSpecialFeatures)
- 			r.Get("/Users/{userId}/Items/{id}/Intros", itemsHandler.HandleItemStub)
- 			r.Get("/Users/{userId}/Items/{id}/LocalTrailers", itemsHandler.HandleLocalTrailers)
--			r.Get("/Items/{id}", itemsHandler.HandleItem)
-+			r.Get("/Items/{id}", liveTV.wrapItem(itemsHandler.HandleItem)) // theramindex fork: Live TV view and channels
- 			r.Get("/Items/{id}/Images", itemsHandler.HandleItemImageInfos)
- 			r.Get("/Users/{userId}/Items/Resume", itemsHandler.HandleResume)
--			r.Get("/Users/{userId}/Items/{id}", itemsHandler.HandleItem)
-+			r.Get("/Users/{userId}/Items/{id}", liveTV.wrapItem(itemsHandler.HandleItem)) // theramindex fork: Live TV view and channels
- 			r.Get("/Studios", itemsHandler.HandleStudios)
- 			r.Get("/Genres", itemsHandler.HandleGenres)
- 			r.Get("/Genres/{name}", itemsHandler.HandleGenreByName)
-@@ -328,12 +335,12 @@ func NewRouter(deps Dependencies) chi.Router {
- 			r.Get("/SyncPlay/List", func(w http.ResponseWriter, r *http.Request) {
- 				writeJSON(w, http.StatusOK, []struct{}{})
- 			})
--			r.Post("/UserFavoriteItems/{itemId}", userDataHandler.HandleAddFavorite)
--			r.Delete("/UserFavoriteItems/{itemId}", userDataHandler.HandleRemoveFavorite)
-+			r.Post("/UserFavoriteItems/{itemId}", liveTV.wrapFavorite(userDataHandler.HandleAddFavorite, true))       // theramindex fork: Live TV favorites
-+			r.Delete("/UserFavoriteItems/{itemId}", liveTV.wrapFavorite(userDataHandler.HandleRemoveFavorite, false)) // theramindex fork: Live TV favorites
- 			r.Post("/UserPlayedItems/{itemId}", userDataHandler.HandleMarkPlayed)
- 			r.Delete("/UserPlayedItems/{itemId}", userDataHandler.HandleMarkUnplayed)
--			r.Post("/Users/{userId}/FavoriteItems/{itemId}", userDataHandler.HandleAddFavoriteLegacy)
--			r.Delete("/Users/{userId}/FavoriteItems/{itemId}", userDataHandler.HandleRemoveFavoriteLegacy)
-+			r.Post("/Users/{userId}/FavoriteItems/{itemId}", liveTV.wrapFavorite(userDataHandler.HandleAddFavoriteLegacy, true))       // theramindex fork: Live TV favorites
-+			r.Delete("/Users/{userId}/FavoriteItems/{itemId}", liveTV.wrapFavorite(userDataHandler.HandleRemoveFavoriteLegacy, false)) // theramindex fork: Live TV favorites
- 			r.Post("/Users/{userId}/PlayedItems/{itemId}", userDataHandler.HandleMarkPlayedLegacy)
- 			r.Delete("/Users/{userId}/PlayedItems/{itemId}", userDataHandler.HandleMarkUnplayedLegacy)
- 			r.Get("/Users/{userId}/Items/{itemId}/UserData", userDataHandler.HandleGetUserDataLegacy)
-@@ -350,20 +357,35 @@ func NewRouter(deps Dependencies) chi.Router {
- 			r.Get("/Artists", itemsHandler.HandleItemStub)
- 			r.Get("/Movies/Recommendations", recsHandler.HandleRecommendations)
- 			r.Get("/Sessions", playbackHandler.HandleSessions)
--			r.Post("/Sessions/Playing/Ping", playbackHandler.HandleSessionPlayingPing)
-+			r.Post("/Sessions/Playing/Ping", liveTV.wrapPlaybackReport(playbackHandler.HandleSessionPlayingPing, liveReportProgress)) // theramindex fork: Live TV connection slots
- 			r.Post("/Sessions/Capabilities", playbackHandler.HandleCapabilitiesFull)
- 			r.Post("/Sessions/Capabilities/Full", playbackHandler.HandleCapabilitiesFull)
- 			r.Get("/Playback/BitrateTest", observeCompat(deps.StreamTelemetry, http.MethodGet, "/Playback/BitrateTest", playbackHandler.HandleBitrateTest))
--			r.Get("/Items/{id}/PlaybackInfo", playbackHandler.HandlePlaybackInfo)
--			r.Post("/Items/{id}/PlaybackInfo", playbackHandler.HandlePlaybackInfo)
--			r.Get("/Users/{userId}/Items/{id}/PlaybackInfo", playbackHandler.HandlePlaybackInfo)
--			r.Post("/Users/{userId}/Items/{id}/PlaybackInfo", playbackHandler.HandlePlaybackInfo)
--			r.Post("/Sessions/Playing", playbackHandler.HandleSessionPlaying)
--			r.Post("/Sessions/Playing/Progress", playbackHandler.HandleSessionPlayingProgress)
--			r.Post("/Sessions/Playing/Stopped", playbackHandler.HandleSessionPlayingStopped)
-+			r.Get("/Items/{id}/PlaybackInfo", liveTV.wrapPlaybackInfo(playbackHandler.HandlePlaybackInfo))                                    // theramindex fork: Live TV playback
-+			r.Post("/Items/{id}/PlaybackInfo", liveTV.wrapPlaybackInfo(playbackHandler.HandlePlaybackInfo))                                   // theramindex fork: Live TV playback
-+			r.Get("/Users/{userId}/Items/{id}/PlaybackInfo", liveTV.wrapPlaybackInfo(playbackHandler.HandlePlaybackInfo))                     // theramindex fork: Live TV playback
-+			r.Post("/Users/{userId}/Items/{id}/PlaybackInfo", liveTV.wrapPlaybackInfo(playbackHandler.HandlePlaybackInfo))                    // theramindex fork: Live TV playback
-+			r.Post("/Sessions/Playing", liveTV.wrapPlaybackReport(playbackHandler.HandleSessionPlaying, liveReportStart))                     // theramindex fork: Live TV connection slots
-+			r.Post("/Sessions/Playing/Progress", liveTV.wrapPlaybackReport(playbackHandler.HandleSessionPlayingProgress, liveReportProgress)) // theramindex fork: Live TV connection slots
-+			r.Post("/Sessions/Playing/Stopped", liveTV.wrapPlaybackReport(playbackHandler.HandleSessionPlayingStopped, liveReportStop))       // theramindex fork: Live TV connection slots
- 			r.Delete("/Videos/ActiveEncodings", playbackHandler.HandleDeleteActiveEncodings)
- 			r.Post("/Sessions/Logout", authHandler.HandleLogout)
- 			r.Post("/ClientLog/Document", HandleClientLogDocument)
-+			// theramindex fork: Live TV listing routes, mounted only when Live TV is on.
-+			if liveTV != nil {
-+				r.Get("/LiveTv/Info", liveTV.HandleInfo)
-+				r.Get("/LiveTv/Channels", liveTV.HandleChannels)
-+				r.Get("/LiveTv/Channels/{id}", liveTV.HandleChannel)
-+				r.Get("/LiveTv/GuideInfo", liveTV.HandleGuideInfo)
-+				r.Get("/LiveTv/Programs", liveTV.HandlePrograms)
-+				r.Post("/LiveTv/Programs", liveTV.HandlePrograms)
-+				r.Get("/LiveTv/Programs/Recommended", liveTV.HandleRecommendedPrograms)
-+				r.Get("/LiveTv/Programs/{id}", liveTV.HandleProgram)
-+				r.Get("/LiveTv/Recordings", liveTV.HandleEmptyList)
-+				r.Get("/LiveTv/Recordings/Series", liveTV.HandleEmptyList)
-+				r.Get("/LiveTv/Timers", liveTV.HandleEmptyList)
-+				r.Get("/LiveTv/SeriesTimers", liveTV.HandleEmptyList)
-+			}
- 			r.Get("/socket", NewSocketHandlerWithUserData(deps.SessionStore, adminAPIKeyAuth, deps.UserStateEvents, deps.IDCodec))
- 		})
- 	}
-@@ -374,16 +396,16 @@ func NewRouter(deps Dependencies) chi.Router {
+@@ -290,6 +297,8 @@ func NewRouter(deps Dependencies) chi.Router {
+ 		r.Group(func(r chi.Router) {
+ 			r.Use(RequireSessionOrAPIKeySession(deps.Authenticator, adminAPIKeyAuth))
+ 			r.Use(rateLimit)
++			r.Use(liveTV.interceptAPI) // theramindex fork: Live TV items, favorites, playback (livetv_routes.go)
++			liveTV.mountAPIRoutes(r)   // theramindex fork: /LiveTv routes
+ 			r.Get("/Users/Me", authHandler.HandleCurrentUser)
+ 			r.Get("/Users", authHandler.HandleUsers)
+ 			r.Get("/Users/{id}", authHandler.HandleUserByID)
+@@ -400,6 +409,8 @@ func NewRouter(deps Dependencies) chi.Router {
+ 	r.Group(func(r chi.Router) {
+ 		r.Use(PlaybackSessionAuth(deps.SessionStore, deps.PlaybackStore, adminAPIKeyAuth, deps.SettingsRepo))
  		r.Use(rateLimit)
++		r.Use(liveTV.interceptStreams) // theramindex fork: Live TV direct streams (livetv_routes.go)
++		liveTV.mountStreamRoutes(r)    // theramindex fork: Live TV HLS relay
  		r.Method(http.MethodHead, "/Items/{id}/Download", observeCompat(deps.StreamTelemetry, http.MethodHead, "/Items/{id}/Download", playbackHandler.HandleDownload))
  		r.Get("/Items/{id}/Download", observeCompat(deps.StreamTelemetry, http.MethodGet, "/Items/{id}/Download", playbackHandler.HandleDownload))
--		r.Method(http.MethodHead, "/Videos/{id}/stream", observeCompat(deps.StreamTelemetry, http.MethodHead, "/Videos/{id}/stream", playbackHandler.HandleVideoStream))
-+		r.Method(http.MethodHead, "/Videos/{id}/stream", observeCompat(deps.StreamTelemetry, http.MethodHead, "/Videos/{id}/stream", liveTV.wrapVideoStream(playbackHandler.HandleVideoStream))) // theramindex fork: Live TV streams
- 		r.Get("/Audio/{itemId}/stream", observeCompat(deps.StreamTelemetry, http.MethodGet, "/Audio/{itemId}/stream", itemsHandler.HandleThemeAudio))
- 		r.Head("/Audio/{itemId}/stream", observeCompat(deps.StreamTelemetry, http.MethodHead, "/Audio/{itemId}/stream", itemsHandler.HandleThemeAudio))
- 		r.Get("/Audio/{itemId}/stream.{container}", observeCompat(deps.StreamTelemetry, http.MethodGet, "/Audio/{itemId}/stream.{container}", itemsHandler.HandleThemeAudio))
- 		r.Head("/Audio/{itemId}/stream.{container}", observeCompat(deps.StreamTelemetry, http.MethodHead, "/Audio/{itemId}/stream.{container}", itemsHandler.HandleThemeAudio))
- 		r.Get("/Audio/{itemId}/universal", observeCompat(deps.StreamTelemetry, http.MethodGet, "/Audio/{itemId}/universal", itemsHandler.HandleThemeAudio))
- 		r.Head("/Audio/{itemId}/universal", observeCompat(deps.StreamTelemetry, http.MethodHead, "/Audio/{itemId}/universal", itemsHandler.HandleThemeAudio))
--		r.Get("/Videos/{id}/stream", observeCompat(deps.StreamTelemetry, http.MethodGet, "/Videos/{id}/stream", playbackHandler.HandleVideoStream))
--		r.Method(http.MethodHead, "/Videos/{id}/stream.{container}", observeCompat(deps.StreamTelemetry, http.MethodHead, "/Videos/{id}/stream.{container}", playbackHandler.HandleVideoStream))
--		r.Get("/Videos/{id}/stream.{container}", observeCompat(deps.StreamTelemetry, http.MethodGet, "/Videos/{id}/stream.{container}", playbackHandler.HandleVideoStream))
-+		r.Get("/Videos/{id}/stream", observeCompat(deps.StreamTelemetry, http.MethodGet, "/Videos/{id}/stream", liveTV.wrapVideoStream(playbackHandler.HandleVideoStream)))                                              // theramindex fork: Live TV streams
-+		r.Method(http.MethodHead, "/Videos/{id}/stream.{container}", observeCompat(deps.StreamTelemetry, http.MethodHead, "/Videos/{id}/stream.{container}", liveTV.wrapVideoStream(playbackHandler.HandleVideoStream))) // theramindex fork: Live TV streams
-+		r.Get("/Videos/{id}/stream.{container}", observeCompat(deps.StreamTelemetry, http.MethodGet, "/Videos/{id}/stream.{container}", liveTV.wrapVideoStream(playbackHandler.HandleVideoStream)))                      // theramindex fork: Live TV streams
- 		r.Method(http.MethodHead, "/Videos/{id}/audio-v2/stream", observeCompat(deps.StreamTelemetry, http.MethodHead, "/Videos/{id}/audio-v2/stream", playbackHandler.HandleAudioV2VideoStream))
- 		r.Get("/Videos/{id}/audio-v2/stream", observeCompat(deps.StreamTelemetry, http.MethodGet, "/Videos/{id}/audio-v2/stream", playbackHandler.HandleAudioV2VideoStream))
- 		r.Method(http.MethodHead, "/Videos/{id}/audio-v2/stream.{container}", observeCompat(deps.StreamTelemetry, http.MethodHead, "/Videos/{id}/audio-v2/stream.{container}", playbackHandler.HandleAudioV2VideoStream))
-@@ -412,6 +434,12 @@ func NewRouter(deps Dependencies) chi.Router {
- 		r.Get("/Videos/{id}/{routeMediaSourceId}/Attachments/{routeIndex}", observeCompat(deps.StreamTelemetry, http.MethodGet, "/Videos/{id}/{routeMediaSourceId}/Attachments/{routeIndex}", playbackHandler.HandleAttachment))
- 		// Jellyfin subtitle routes encode the start position in ticks in this component.
- 		r.Get("/Videos/{routeItemId}/{routeMediaSourceId}/Subtitles/{routeIndex}/{routeStartPositionTicks}/stream.{routeFormat}", observeCompat(deps.StreamTelemetry, http.MethodGet, "/Videos/{routeItemId}/{routeMediaSourceId}/Subtitles/{routeIndex}/{routeStartPositionTicks}/stream.{routeFormat}", playbackHandler.HandleSubtitleStream))
-+		// theramindex fork: Live TV HLS relay, mounted only when Live TV is on. Its
-+		// URLs carry MediaSourceId and PlaySessionId, which the auth above grants.
-+		if liveTV != nil {
-+			r.Get("/Videos/{id}/live.m3u8", liveTV.HandleLivePlaylist)
-+			r.Get("/Videos/{id}/live/{token}", liveTV.HandleLiveSegment)
-+		}
- 	})
- 
- 	r.Method(http.MethodHead, "/System/Info/Public", http.HandlerFunc(systemHandler.HandlePublicInfo))
+ 		r.Method(http.MethodHead, "/Videos/{id}/stream", observeCompat(deps.StreamTelemetry, http.MethodHead, "/Videos/{id}/stream", playbackHandler.HandleVideoStream))
 diff --git a/internal/jellycompat/server.go b/internal/jellycompat/server.go
-index d1857e5..54c6e57 100644
+index bb715ded..3abf782e 100644
 --- a/internal/jellycompat/server.go
 +++ b/internal/jellycompat/server.go
-@@ -188,6 +188,9 @@ type Dependencies struct {
+@@ -216,6 +216,9 @@ type Dependencies struct {
  	SubtitlePlaySync subtitles.PlaySyncer
  	// Trickplay serves seek-bar preview sheets; nil answers 404.
  	Trickplay TrickplaySheets
@@ -10453,7 +10551,7 @@ index d1857e5..54c6e57 100644
 2.43.0
 
 
-From 4739fc20f1cea688ebf79262049de1503cefc717 Mon Sep 17 00:00:00 2001
+From 987c2f0cb6c52ccad0710e5c2c91ce67e2185150 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Sat, 7 Nov 2026 23:06:56 +0000
 Subject: [PATCH 2/2] Live TV bridge: always send MediaStreams on live sources
@@ -10466,7 +10564,7 @@ starts playback, so channels failed with its generic playback error.
  2 files changed, 24 insertions(+), 6 deletions(-)
 
 diff --git a/internal/jellycompat/livetv_stream.go b/internal/jellycompat/livetv_stream.go
-index 884cbfe..5105ecd 100644
+index 884cbfeb..5105ecd6 100644
 --- a/internal/jellycompat/livetv_stream.go
 +++ b/internal/jellycompat/livetv_stream.go
 @@ -311,12 +311,15 @@ func livePlaylistPath(channelID, playSessionID string) string {
@@ -10492,7 +10590,7 @@ index 884cbfe..5105ecd 100644
  		MediaAttachments:       []map[string]any{},
  		TranscodingSubProtocol: liveTVContainerHLS,
 diff --git a/internal/jellycompat/livetv_stream_test.go b/internal/jellycompat/livetv_stream_test.go
-index 668f66d..9fb8977 100644
+index 668f66d8..9fb8977e 100644
 --- a/internal/jellycompat/livetv_stream_test.go
 +++ b/internal/jellycompat/livetv_stream_test.go
 @@ -857,3 +857,18 @@ func TestLiveHLSRelayPromotedHostsUsePublicPool(t *testing.T) {
