@@ -51,20 +51,49 @@ jobs:
         if: env.SHOULD_BUILD == 'true'
         id: resolve
         run: |
-          set -euo pipefail
+          set -uo pipefail
           IMG="ghcr.io/silo-server/silo-server:latest"
-          # Official images stamp their source commit in the OCI revision label.
-          REV="$(docker buildx imagetools inspect "$IMG" --format '{{ json .Image }}' 2>/dev/null \
-                 | grep -oE '"org.opencontainers.image.revision":"[0-9a-f]{7,40}"' \
-                 | head -n1 | grep -oE '[0-9a-f]{7,40}' || true)"
+
+          # Dump the full manifest + config metadata for diagnosis, then search it
+          # broadly: the source commit can live under image labels, OCI annotations,
+          # or (on multi-arch) the per-platform config. Don't assume one JSON path.
+          echo "::group::imagetools inspect (raw)"
+          docker buildx imagetools inspect "$IMG" --raw 2>/dev/null || true
+          echo "::endgroup::"
+          echo "::group::imagetools inspect (full json)"
+          FULL="$(docker buildx imagetools inspect "$IMG" --format '{{ json . }}' 2>/dev/null || true)"
+          echo "$FULL"
+          echo "::endgroup::"
+
+          # Extract any value that looks like a git commit from the known revision
+          # keys (org.opencontainers.image.revision), across labels/annotations and
+          # any nested per-platform entries.
+          REV="$(printf '%s' "$FULL" \
+                 | tr ',{}' '\n\n\n' \
+                 | grep -iE 'revision' \
+                 | grep -oiE '[0-9a-f]{40}' \
+                 | head -n1 || true)"
+
+          # Fallback: scan the raw manifest JSON too.
           if [ -z "$REV" ]; then
-            # Fallback: some images expose it on the config object directly.
-            REV="$(docker buildx imagetools inspect "$IMG" --format '{{ json . }}' 2>/dev/null \
-                   | grep -oE '"org.opencontainers.image.revision":"[0-9a-f]{7,40}"' \
-                   | head -n1 | grep -oE '[0-9a-f]{7,40}' || true)"
+            REV="$(docker buildx imagetools inspect "$IMG" --raw 2>/dev/null \
+                   | tr ',{}' '\n\n\n' \
+                   | grep -iE 'revision' \
+                   | grep -oiE '[0-9a-f]{40}' \
+                   | head -n1 || true)"
           fi
+
+          # Last-resort fallback: a short (7+) revision if no full SHA is present.
           if [ -z "$REV" ]; then
-            echo "::error::Could not resolve the source commit of ${IMG}. Refusing to build so we don't publish a mismatched image."
+            REV="$(printf '%s' "$FULL" \
+                   | tr ',{}' '\n\n\n' \
+                   | grep -iE 'revision' \
+                   | grep -oiE '[0-9a-f]{7,40}' \
+                   | head -n1 || true)"
+          fi
+
+          if [ -z "$REV" ]; then
+            echo "::error::Could not resolve the source commit of ${IMG}. The revision label was not found in the image metadata (see the groups above). Refusing to build so we don't publish a mismatched image."
             exit 1
           fi
           echo "Resolved upstream Silo source commit: $REV"
