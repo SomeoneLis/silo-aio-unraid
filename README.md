@@ -7,7 +7,7 @@ An all-in-one Docker container and Unraid template for [Silo Server](https://git
 - **Redis** — in-memory caching engine
 - **Meilisearch v1.13.0** — full-text search engine
 - **Hardware acceleration drivers** — Intel Quick Sync, AMD VA-API, and NVIDIA NVENC/NVDEC
-- **Node.js 20.x & toolchain** — for on-demand Jellyfin Web UI compilation
+- **Node.js 24.x & toolchain** — for on-demand Jellyfin Web UI compilation
 
 ---
 
@@ -29,7 +29,7 @@ An all-in-one Docker container and Unraid template for [Silo Server](https://git
 - **Zero-Trust Hardened Database:** Automatically initializes PostgreSQL 18 with enforced `scram-sha-256` password authentication, `pgvector`, and `citext` extensions on first boot.
 - **Persistent Key Management:** Generates and locks permanent keys (`secret.key`, `meili.key`, `pgpass.key`, `pgsuper.key`) inside your Unraid `appdata` path to preserve encrypted application settings across container updates.
 - **Seamless Transcoding Detection:** Ships with built-in FFmpeg path symlinking (`/usr/lib/jellyfin-ffmpeg/ffmpeg -> /usr/bin/ffmpeg`) so Silo detects hardware capabilities out-of-the-box.
-- **Jellyfin Compatibility Toolchain:** Includes Node.js 20.x, `git`, and build utilities required to build and serve the optional Jellyfin Web UI proxy.
+- **Jellyfin Compatibility Toolchain:** Includes Node.js 24.x, `git`, and build utilities required to build and serve the optional Jellyfin Web UI proxy.
 - **Performance Optimized:** Scoped appdata permissions prevent slow recursive `chown` operations on boot, and automated log rotation truncates PostgreSQL logs exceeding 50 MB.
 
 ---
@@ -114,7 +114,7 @@ Open `http://[YOUR-UNRAID-IP]:8090` in a browser to create your primary administ
 
 1. In Silo, navigate to **Settings > Compatibility Proxies**.
 2. Enable **Jellyfin Proxy**.
-3. Click **Install Web UI**. The container's Node.js 20 environment will automatically fetch and build the `jellyfin-web` assets.
+3. Click **Install Web UI**. The container's Node.js 24 environment will automatically fetch and build the `jellyfin-web` assets.
 
 ---
 
@@ -122,6 +122,7 @@ Open `http://[YOUR-UNRAID-IP]:8090` in a browser to create your primary administ
 
 * **Template Doesn't Appear under Private Apps:** Confirm both `curl` commands completed without errors. A 404 error usually indicates the repository casing was entered incorrectly.
 * **GPU Transcoding Not Working:** Verify `/dev/dri` is passed through (Intel/AMD) or the Nvidia Driver plugin is installed (NVIDIA). Check the container log for device probe logs.
+* **"Remote branch v10.12.0 not found" when updating the Jellyfin web player:** Jellyfin never released 10.12; after 10.11 it moved to 12.x. Servers set up with an older Silo keep the reported version `10.12.0`. In **Settings > Compatibility**, open the Jellyfin advanced settings and set **Web player version to install** to `10.11.11` (or set **Jellyfin version to report** to `12.1.0` and **Web player version to install** to `12.1` to move to Jellyfin 12), save, then press **Update web player**.
 * **Settings Reset After Container Rebuild:** Confirm `/mnt/user/appdata/silo` is mapped Read/Write so key files (`secret.key`, `pgpass.key`) persist across container updates.
 
 ---
