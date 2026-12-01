@@ -37,6 +37,7 @@
   <!-- Path Mappings -->
   <Config Name="Appdata Storage" Target="/var/lib/silo" Default="/mnt/user/appdata/silo" Mode="rw" Type="Path" Display="always" Required="true" Description="Persistent host storage path for the PostgreSQL 18 database, Redis cache, local metadata, and Meilisearch indexes."/>
   <Config Name="Media Storage" Target="/mnt/media" Default="/mnt/user/Media/" Mode="ro" Type="Path" Display="always" Required="true" Description="Host directory containing your Movies and TV Shows shares. Map your primary media share here."/>
+  <Config Name="Recordings" Target="/recordings" Default="/mnt/user/Media/Recordings" Mode="rw" Type="Path" Display="always" Required="false" Description="Where the Live TV plugin saves scheduled recordings (MKV + NFO). Add /recordings to Silo as a Movies library to watch them. Must be read/write."/>
   <Config Name="Transcode Cache" Target="/tmp/silo-transcode" Default="/tmp/silo-transcode" Mode="rw" Type="Path" Display="always" Required="false" Description="Temporary directory for video transcoding buffers. Using /tmp/silo-transcode stores temp files in RAM for maximum speed. If your system has 16GB of RAM or less, change this host path to an SSD path like /mnt/cache/appdata/silo/transcode to prevent high memory usage."/>
 
   <!-- GPU Device Mapping (Intel Quick Sync / AMD VA-API) -->
