@@ -82,16 +82,25 @@ ENV PORT=8090
 ENV REDIS_URL=redis://127.0.0.1:6379
 ENV S6_BEHAVIOUR_IF_STAGE2_FAILS=2
 
-# 1. Install PostgreSQL 18, Redis, FFmpeg, libvips, GPU drivers, git, Node.js 20, and xz-utils
+# 1. Install PostgreSQL 18, Redis, FFmpeg, jellyfin-ffmpeg 8, libvips, GPU drivers,
+#    git, Node.js 20, and xz-utils.
+#    jellyfin-ffmpeg comes from Jellyfin's apt repository for THIS image's Debian
+#    release, so apt installs the shared libraries it links against. (Copying
+#    /usr/lib/jellyfin-ffmpeg out of the official image broke when that image
+#    moved to Debian trixie: its ffmpeg needs trixie libraries such as
+#    libvpx.so.9 that bookworm does not have.)
 RUN apt-get update && apt-get install -y --no-install-recommends curl gnupg ca-certificates \
     && curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc | gpg --dearmor -o /etc/apt/trusted.gpg.d/postgresql.gpg \
     && echo "deb http://apt.postgresql.org/pub/repos/apt bookworm-pgdg main" > /etc/apt/sources.list.d/pgdg.list \
+    && curl -fsSL https://repo.jellyfin.org/jellyfin_team.gpg.key | gpg --dearmor -o /usr/share/keyrings/jellyfin.gpg \
+    && echo "deb [signed-by=/usr/share/keyrings/jellyfin.gpg arch=amd64] https://repo.jellyfin.org/debian bookworm main" > /etc/apt/sources.list.d/jellyfin.list \
     && curl -fsSL https://deb.nodesource.com/setup_20.x | bash - \
     && apt-get update && apt-get install -y --no-install-recommends \
     postgresql-18 \
     postgresql-18-pgvector \
     redis-server \
     ffmpeg \
+    jellyfin-ffmpeg8 \
     libvips42 \
     libvips-tools \
     intel-media-va-driver \
@@ -114,25 +123,32 @@ RUN tar -C / -Jxpf /tmp/s6-overlay-x86_64.tar.xz && rm -f /tmp/s6-overlay-x86_64
 RUN curl -sL https://github.com/meilisearch/meilisearch/releases/download/v1.13.0/meilisearch-linux-amd64 -o /usr/local/bin/meilisearch \
     && chmod +x /usr/local/bin/meilisearch
 
-# 4. Assemble Silo: runtime assets + jellyfin-ffmpeg from the official image,
-#    but the PATCHED binary compiled in stage 1. The Live TV plugin requires the
-#    real jellyfin-ffmpeg at /usr/lib/jellyfin-ffmpeg/ffmpeg, so copy it from the
-#    official image rather than symlinking system ffmpeg.
+# 4. Assemble Silo: runtime assets from the official image, but the PATCHED
+#    binary compiled in stage 1. jellyfin-ffmpeg (needed by Silo's transcoder and
+#    the Live TV plugin at /usr/lib/jellyfin-ffmpeg/ffmpeg) is installed by apt
+#    in step 1, not copied: binaries from the trixie-based official image do not
+#    run on this bookworm image.
 COPY --from=silo-official / /silo-src/
-RUN mkdir -p /app /usr/lib/jellyfin-ffmpeg \
+RUN mkdir -p /app \
     && if [ -d "/silo-src/app" ]; then cp -rn /silo-src/app/* /app/ 2>/dev/null || true; fi \
     && if [ -d "/silo-src/web" ]; then cp -rn /silo-src/web /app/ 2>/dev/null || true; fi \
     && if [ -d "/silo-src/usr/local/lib" ]; then cp -rn /silo-src/usr/local/lib/* /usr/local/lib/ 2>/dev/null || true; fi \
-    # Copy the real jellyfin-ffmpeg (and its libs) from the official image.
-    && if [ -d "/silo-src/usr/lib/jellyfin-ffmpeg" ]; then \
-         cp -rn /silo-src/usr/lib/jellyfin-ffmpeg/* /usr/lib/jellyfin-ffmpeg/ 2>/dev/null || true; \
-       fi \
     && rm -rf /silo-src /root/.npm \
     && ldconfig
 
 # Install the patched silo binary (overrides any binary from the official image).
 COPY --from=silo-build /silo /app/silo
 RUN chmod +x /app/silo
+
+# Fail the build, rather than publish a broken image, when Silo or
+# jellyfin-ffmpeg is missing a shared library or does not start.
+RUN set -e; \
+    for bin in /app/silo /usr/lib/jellyfin-ffmpeg/ffmpeg /usr/lib/jellyfin-ffmpeg/ffprobe; do \
+      if ldd "$bin" | grep "not found"; then echo "missing libraries for $bin" >&2; exit 1; fi; \
+    done; \
+    /usr/lib/jellyfin-ffmpeg/ffmpeg -hide_banner -version | head -n 1; \
+    /usr/lib/jellyfin-ffmpeg/ffmpeg -hide_banner -f lavfi -i testsrc2=size=320x180:rate=25 -t 1 \
+      -c:v libx264 -preset ultrafast -f mpegts -y /dev/null
 
 # 5. Copy s6 service definitions and scripts from rootfs/
 COPY rootfs/ /
