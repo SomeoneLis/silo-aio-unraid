@@ -1,7 +1,7 @@
 From 73349f058f0885a85f5a58c6d63d9c9832940916 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Sat, 7 Nov 2026 22:18:25 +0000
-Subject: [PATCH 1/2] Live TV bridge for Jellyfin clients (from
+Subject: [PATCH 1/3] Live TV bridge for Jellyfin clients (from
  theramindex/silo-server livetv/v1)
 
 ---
@@ -10554,7 +10554,7 @@ index bb715ded..3abf782e 100644
 From 987c2f0cb6c52ccad0710e5c2c91ce67e2185150 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Sat, 7 Nov 2026 23:06:56 +0000
-Subject: [PATCH 2/2] Live TV bridge: always send MediaStreams on live sources
+Subject: [PATCH 2/3] Live TV bridge: always send MediaStreams on live sources
 
 Jellyfin Web reads mediaSource.MediaStreams[...] without a nil check when it
 starts playback, so channels failed with its generic playback error.
@@ -10612,6 +10612,92 @@ index 668f66d8..9fb8977e 100644
 +		}
 +	}
 +}
+-- 
+2.43.0
+
+
+From 03ecafc8f5de6b0964f120af4dba801fb2d405ea Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 1 Dec 2026 16:38:51 +0000
+Subject: [PATCH 3/3] Live TV bridge: accept the guide's comma-separated
+ channel list
+
+Jellyfin Web's guide posts /LiveTv/Programs with "channelIds" as one
+comma-separated string (and SortBy as a string), as Jellyfin's own API
+accepts. The bridge only decoded JSON arrays, so with enough channels to
+switch the guide to a POST body (about 50) it answered 400 and the guide
+stayed empty.
+---
+ internal/jellycompat/livetv_guide.go      | 28 ++++++++++++++++++++---
+ internal/jellycompat/livetv_guide_test.go |  9 ++++++++
+ 2 files changed, 34 insertions(+), 3 deletions(-)
+
+diff --git a/internal/jellycompat/livetv_guide.go b/internal/jellycompat/livetv_guide.go
+index c7f22ed3..a8dcd92c 100644
+--- a/internal/jellycompat/livetv_guide.go
++++ b/internal/jellycompat/livetv_guide.go
+@@ -140,7 +140,7 @@ type liveProgramsQuery struct {
+ // liveProgramsBody is Jellyfin's GetProgramsDto. encoding/json matches its
+ // field names case-insensitively.
+ type liveProgramsBody struct {
+-	ChannelIDs   []string `json:"ChannelIds"`
++	ChannelIDs   liveJSONList `json:"ChannelIds"`
+ 	MinStartDate *time.Time
+ 	MaxStartDate *time.Time
+ 	MinEndDate   *time.Time
+@@ -154,8 +154,30 @@ type liveProgramsBody struct {
+ 	IsSports     *bool
+ 	StartIndex   *int
+ 	Limit        *int
+-	SortBy       []string
+-	SortOrder    []string
++	SortBy       liveJSONList
++	SortOrder    liveJSONList
++}
++
++// liveJSONList is a list in a JSON body that Jellyfin also accepts as one
++// comma-separated string: Jellyfin Web's guide posts its channels as
++// "channelIds":"id1,id2,...", the same form as the query string.
++type liveJSONList []string
++
++func (l *liveJSONList) UnmarshalJSON(data []byte) error {
++	var one string
++	if err := json.Unmarshal(data, &one); err == nil {
++		*l = splitLiveList(one)
++		return nil
++	}
++	var many []string
++	if err := json.Unmarshal(data, &many); err != nil {
++		return err
++	}
++	*l = nil
++	for _, v := range many {
++		*l = append(*l, splitLiveList(v)...)
++	}
++	return nil
+ }
+ 
+ func parseLiveProgramsQuery(r *http.Request) (liveProgramsQuery, error) {
+diff --git a/internal/jellycompat/livetv_guide_test.go b/internal/jellycompat/livetv_guide_test.go
+index 8f434dfc..527125e5 100644
+--- a/internal/jellycompat/livetv_guide_test.go
++++ b/internal/jellycompat/livetv_guide_test.go
+@@ -94,6 +94,15 @@ func TestLiveTVProgramsGuideGrid(t *testing.T) {
+ 	if got := strings.Join(programNames(res), "|"); got != env.evening+"|"+env.movie {
+ 		t.Errorf("POST programs = %s", got)
+ 	}
++
++	// Jellyfin Web's guide posts the channels as one comma-separated string
++	// and SortBy as a plain string.
++	body = fmt.Sprintf(`{"UserId":"x","channelIds":"%s,%s","MinEndDate":%q,"MaxStartDate":%q,"SortBy":"StartDate","EnableImages":false}`, news, sports,
++		time.Unix(env.now, 0).UTC().Format("2006-01-02T15:04:05.000Z"), time.Unix(env.now+86400, 0).UTC().Format("2006-01-02T15:04:05.000Z"))
++	res = env.programs(t, http.MethodPost, "/LiveTv/Programs", liveTokenP1, body)
++	if got := strings.Join(programNames(res), "|"); got != env.game+"|"+env.evening+"|"+env.movie {
++		t.Errorf("POST programs with a channel string = %s", got)
++	}
+ }
+ 
+ func TestLiveTVProgramsRowsFilterByClass(t *testing.T) {
 -- 
 2.43.0
 
