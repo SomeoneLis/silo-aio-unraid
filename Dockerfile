@@ -83,7 +83,9 @@ ENV REDIS_URL=redis://127.0.0.1:6379
 ENV S6_BEHAVIOUR_IF_STAGE2_FAILS=2
 
 # 1. Install PostgreSQL 18, Redis, FFmpeg, jellyfin-ffmpeg 8, libvips, GPU drivers,
-#    git, Node.js 20, and xz-utils.
+#    git, Node.js 24, and xz-utils. Node.js 24 matches the official image:
+#    Silo builds the Jellyfin web player in the container, and Jellyfin Web
+#    12.x needs Node.js 24 or later (10.11.x builds with it too).
 #    jellyfin-ffmpeg comes from Jellyfin's apt repository for THIS image's Debian
 #    release, so apt installs the shared libraries it links against. (Copying
 #    /usr/lib/jellyfin-ffmpeg out of the official image broke when that image
@@ -94,7 +96,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends curl gnupg ca-c
     && echo "deb http://apt.postgresql.org/pub/repos/apt bookworm-pgdg main" > /etc/apt/sources.list.d/pgdg.list \
     && curl -fsSL https://repo.jellyfin.org/jellyfin_team.gpg.key | gpg --dearmor -o /usr/share/keyrings/jellyfin.gpg \
     && echo "deb [signed-by=/usr/share/keyrings/jellyfin.gpg arch=amd64] https://repo.jellyfin.org/debian bookworm main" > /etc/apt/sources.list.d/jellyfin.list \
-    && curl -fsSL https://deb.nodesource.com/setup_20.x | bash - \
+    && curl -fsSL https://deb.nodesource.com/setup_24.x | bash - \
     && apt-get update && apt-get install -y --no-install-recommends \
     postgresql-18 \
     postgresql-18-pgvector \
@@ -148,7 +150,9 @@ RUN set -e; \
     done; \
     /usr/lib/jellyfin-ffmpeg/ffmpeg -hide_banner -version | head -n 1; \
     /usr/lib/jellyfin-ffmpeg/ffmpeg -hide_banner -f lavfi -i testsrc2=size=320x180:rate=25 -t 1 \
-      -c:v libx264 -preset ultrafast -f mpegts -y /dev/null
+      -c:v libx264 -preset ultrafast -f mpegts -y /dev/null; \
+    node --version; npm --version; \
+    [ "$(node -p 'process.versions.node.split(".")[0]')" -ge 24 ] || { echo "Node.js 24 or later is needed to build Jellyfin Web 12" >&2; exit 1; }
 
 # 5. Copy s6 service definitions and scripts from rootfs/
 COPY rootfs/ /
