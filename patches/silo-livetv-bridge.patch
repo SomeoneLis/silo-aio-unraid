@@ -1,7 +1,7 @@
-From bb3fe48fbe3206c59f456f477ccd6bf0e9b367f6 Mon Sep 17 00:00:00 2001
+From 80dce33cdb61a23e243400d87a29ffe7fcb70a98 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Sat, 7 Nov 2026 22:18:25 +0000
-Subject: [PATCH 1/3] Live TV bridge for Jellyfin clients (from
+Subject: [PATCH 1/4] Live TV bridge for Jellyfin clients (from
  theramindex/silo-server livetv/v1)
 
 ---
@@ -91,10 +91,10 @@ Subject: [PATCH 1/3] Live TV bridge for Jellyfin clients (from
  create mode 100644 internal/jellycompat/livetv_watch_test.go
 
 diff --git a/cmd/silo/main.go b/cmd/silo/main.go
-index 278282c9..d9328dda 100644
+index d845819d0..2728c103c 100644
 --- a/cmd/silo/main.go
 +++ b/cmd/silo/main.go
-@@ -4679,6 +4679,24 @@ func main() {
+@@ -4692,6 +4692,24 @@ func main() {
  			}
  		}
  
@@ -121,7 +121,7 @@ index 278282c9..d9328dda 100644
  		compatTerminalRecoveryReady = compat.StartBackgroundTasks(context.Background())
 diff --git a/docs/contracts/livetv-v1/contract.md b/docs/contracts/livetv-v1/contract.md
 new file mode 100644
-index 00000000..0dd08b3b
+index 000000000..0dd08b3b4
 --- /dev/null
 +++ b/docs/contracts/livetv-v1/contract.md
 @@ -0,0 +1,109 @@
@@ -236,7 +236,7 @@ index 00000000..0dd08b3b
 +  unfavorited channel to `autoFavorites` (`{channelId:true}`), as the web app does.
 diff --git a/docs/contracts/livetv-v1/fixtures/channels.json b/docs/contracts/livetv-v1/fixtures/channels.json
 new file mode 100644
-index 00000000..552a19e0
+index 000000000..552a19e03
 --- /dev/null
 +++ b/docs/contracts/livetv-v1/fixtures/channels.json
 @@ -0,0 +1,36 @@
@@ -278,14 +278,14 @@ index 00000000..552a19e0
 +]
 diff --git a/docs/contracts/livetv-v1/fixtures/info.json b/docs/contracts/livetv-v1/fixtures/info.json
 new file mode 100644
-index 00000000..008fe441
+index 000000000..008fe4410
 --- /dev/null
 +++ b/docs/contracts/livetv-v1/fixtures/info.json
 @@ -0,0 +1 @@
 +{"contractVersion":1,"name":"Dispatcharr","streamHosts":["dispatcharr.example:9191"]}
 diff --git a/docs/contracts/livetv-v1/fixtures/preferences_v1.json b/docs/contracts/livetv-v1/fixtures/preferences_v1.json
 new file mode 100644
-index 00000000..6ae4df07
+index 000000000..6ae4df079
 --- /dev/null
 +++ b/docs/contracts/livetv-v1/fixtures/preferences_v1.json
 @@ -0,0 +1,21 @@
@@ -312,7 +312,7 @@ index 00000000..6ae4df07
 +}
 diff --git a/docs/contracts/livetv-v1/fixtures/programs.json b/docs/contracts/livetv-v1/fixtures/programs.json
 new file mode 100644
-index 00000000..9ec17565
+index 000000000..9ec175655
 --- /dev/null
 +++ b/docs/contracts/livetv-v1/fixtures/programs.json
 @@ -0,0 +1,43 @@
@@ -361,21 +361,21 @@ index 00000000..9ec17565
 +}
 diff --git a/docs/contracts/livetv-v1/fixtures/stream_redirect.json b/docs/contracts/livetv-v1/fixtures/stream_redirect.json
 new file mode 100644
-index 00000000..8e39ff07
+index 000000000..8e39ff072
 --- /dev/null
 +++ b/docs/contracts/livetv-v1/fixtures/stream_redirect.json
 @@ -0,0 +1 @@
 +{"url":"http://dispatcharr.example:9191/proxy/ts/stream/abc","container":"ts","mode":"redirect"}
 diff --git a/docs/contracts/livetv-v1/fixtures/stream_server.json b/docs/contracts/livetv-v1/fixtures/stream_server.json
 new file mode 100644
-index 00000000..cb596418
+index 000000000..cb5964188
 --- /dev/null
 +++ b/docs/contracts/livetv-v1/fixtures/stream_server.json
 @@ -0,0 +1 @@
 +{"url":"http://xtream.example/live/u/p/42.m3u8","container":"hls","mode":"server"}
 diff --git a/docs/contracts/livetv-v1/schema.json b/docs/contracts/livetv-v1/schema.json
 new file mode 100644
-index 00000000..fb256df7
+index 000000000..fb256df71
 --- /dev/null
 +++ b/docs/contracts/livetv-v1/schema.json
 @@ -0,0 +1,250 @@
@@ -630,7 +630,7 @@ index 00000000..fb256df7
 +  }
 +}
 diff --git a/internal/jellycompat/handlers_auth.go b/internal/jellycompat/handlers_auth.go
-index 88b2c310..c50589b6 100644
+index 88b2c310e..c50589b67 100644
 --- a/internal/jellycompat/handlers_auth.go
 +++ b/internal/jellycompat/handlers_auth.go
 @@ -180,6 +180,7 @@ type AuthHandler struct {
@@ -642,19 +642,19 @@ index 88b2c310..c50589b6 100644
  	avatars *compatUserAvatars
  	// playbackLimits reports the account's transcoding policy; nil reports
 diff --git a/internal/jellycompat/handlers_images.go b/internal/jellycompat/handlers_images.go
-index 2d5ecc66..6c4ccf46 100644
+index f99b05607..456ebcb93 100644
 --- a/internal/jellycompat/handlers_images.go
 +++ b/internal/jellycompat/handlers_images.go
-@@ -69,6 +69,8 @@ type ImagesHandler struct {
+@@ -71,6 +71,8 @@ type ImagesHandler struct {
  	// served straight from the embedded frontend assets. Without it those paths
  	// have no fetchable origin on the compat surface.
  	frontendFS fs.FS
 +	// theramindex fork: liveLogos serves Live TV channel logos; nil when Live TV is off.
 +	liveLogos liveLogoServer
  	// artworkStore decides which proxied URLs may reach the local network;
- 	// see Dependencies.ArtworkStore.
- 	artworkStore blobstore.Store
-@@ -166,6 +168,21 @@ func (h *ImagesHandler) HandleItemImage(w http.ResponseWriter, r *http.Request)
+ 	// see Dependencies.ArtworkStore. It is also where the route reads the bytes
+ 	// it streams.
+@@ -195,6 +197,21 @@ func (h *ImagesHandler) HandleItemImage(w http.ResponseWriter, r *http.Request)
  		h.serveCollectionImage(w, r, routeID, imageType, tag, collectionID)
  		return
  	}
@@ -674,13 +674,13 @@ index 2d5ecc66..6c4ccf46 100644
 +		return
 +	}
  
- 	// Person IDs, unsigned tags, and the process-wide artwork cache are public
- 	// identifiers, not authority. Headshots require a signed tag (minted only
+ 	// Person IDs and unsigned tags are public identifiers, not authority.
+ 	// Headshots require a signed tag (minted only where a visible credit was
 diff --git a/internal/jellycompat/handlers_items.go b/internal/jellycompat/handlers_items.go
-index 77ddbbe4..41daddd6 100644
+index 6322f1f22..68911e825 100644
 --- a/internal/jellycompat/handlers_items.go
 +++ b/internal/jellycompat/handlers_items.go
-@@ -87,6 +87,8 @@ type ItemsHandler struct {
+@@ -85,6 +85,8 @@ type ItemsHandler struct {
  	// realtimeMonitoring reads the live server-wide
  	// scanner.realtime_monitoring switch. Nil counts as on, the default.
  	realtimeMonitoring func() bool
@@ -689,7 +689,7 @@ index 77ddbbe4..41daddd6 100644
  }
  
  type MarkerPopulationService interface {
-@@ -174,6 +176,12 @@ func (h *ItemsHandler) userViews(ctx context.Context, session *Session) ([]baseI
+@@ -176,6 +178,12 @@ func (h *ItemsHandler) userViews(ctx context.Context, session *Session) ([]baseI
  	if h.collectionsViewVisible(ctx, libraries) {
  		items = append(items, h.collectionsView())
  	}
@@ -703,7 +703,7 @@ index 77ddbbe4..41daddd6 100644
  	if len(libraries)+len(items) > 1 {
  		order = h.loadUserViewOrder(ctx, session)
 diff --git a/internal/jellycompat/handlers_userconfig.go b/internal/jellycompat/handlers_userconfig.go
-index 2e912ee9..dc03f74c 100644
+index 2e912ee95..dc03f74ca 100644
 --- a/internal/jellycompat/handlers_userconfig.go
 +++ b/internal/jellycompat/handlers_userconfig.go
 @@ -41,6 +41,7 @@ func (h *AuthHandler) resolvedUserDTO(ctx context.Context, session *Session) (us
@@ -715,7 +715,7 @@ index 2e912ee9..dc03f74c 100644
  		return dto, nil
  	}
 diff --git a/internal/jellycompat/idcodec.go b/internal/jellycompat/idcodec.go
-index 59275436..1dd7ba3e 100644
+index 59275436a..1dd7ba3ec 100644
 --- a/internal/jellycompat/idcodec.go
 +++ b/internal/jellycompat/idcodec.go
 @@ -30,6 +30,7 @@ const (
@@ -728,7 +728,7 @@ index 59275436..1dd7ba3e 100644
  var (
 diff --git a/internal/jellycompat/livetv_contract.go b/internal/jellycompat/livetv_contract.go
 new file mode 100644
-index 00000000..0e5595cd
+index 000000000..0e5595cdc
 --- /dev/null
 +++ b/internal/jellycompat/livetv_contract.go
 @@ -0,0 +1,133 @@
@@ -867,7 +867,7 @@ index 00000000..0e5595cd
 +}
 diff --git a/internal/jellycompat/livetv_contract_test.go b/internal/jellycompat/livetv_contract_test.go
 new file mode 100644
-index 00000000..987aa5a8
+index 000000000..987aa5a8e
 --- /dev/null
 +++ b/internal/jellycompat/livetv_contract_test.go
 @@ -0,0 +1,101 @@
@@ -974,7 +974,7 @@ index 00000000..987aa5a8
 +}
 diff --git a/internal/jellycompat/livetv_env.go b/internal/jellycompat/livetv_env.go
 new file mode 100644
-index 00000000..05eba980
+index 000000000..05eba9806
 --- /dev/null
 +++ b/internal/jellycompat/livetv_env.go
 @@ -0,0 +1,21 @@
@@ -1001,7 +1001,7 @@ index 00000000..05eba980
 +}
 diff --git a/internal/jellycompat/livetv_folders.go b/internal/jellycompat/livetv_folders.go
 new file mode 100644
-index 00000000..c2032d9b
+index 000000000..c2032d9bb
 --- /dev/null
 +++ b/internal/jellycompat/livetv_folders.go
 @@ -0,0 +1,458 @@
@@ -1465,7 +1465,7 @@ index 00000000..c2032d9b
 +}
 diff --git a/internal/jellycompat/livetv_folders_test.go b/internal/jellycompat/livetv_folders_test.go
 new file mode 100644
-index 00000000..65136e13
+index 000000000..65136e136
 --- /dev/null
 +++ b/internal/jellycompat/livetv_folders_test.go
 @@ -0,0 +1,263 @@
@@ -1734,7 +1734,7 @@ index 00000000..65136e13
 +}
 diff --git a/internal/jellycompat/livetv_forkguard_test.go b/internal/jellycompat/livetv_forkguard_test.go
 new file mode 100644
-index 00000000..175d0f32
+index 000000000..175d0f32a
 --- /dev/null
 +++ b/internal/jellycompat/livetv_forkguard_test.go
 @@ -0,0 +1,209 @@
@@ -1949,7 +1949,7 @@ index 00000000..175d0f32
 +}
 diff --git a/internal/jellycompat/livetv_guide.go b/internal/jellycompat/livetv_guide.go
 new file mode 100644
-index 00000000..c7f22ed3
+index 000000000..c7f22ed33
 --- /dev/null
 +++ b/internal/jellycompat/livetv_guide.go
 @@ -0,0 +1,736 @@
@@ -2691,7 +2691,7 @@ index 00000000..c7f22ed3
 +}
 diff --git a/internal/jellycompat/livetv_guide_test.go b/internal/jellycompat/livetv_guide_test.go
 new file mode 100644
-index 00000000..8f434dfc
+index 000000000..8f434dfc4
 --- /dev/null
 +++ b/internal/jellycompat/livetv_guide_test.go
 @@ -0,0 +1,260 @@
@@ -2957,7 +2957,7 @@ index 00000000..8f434dfc
 +}
 diff --git a/internal/jellycompat/livetv_handlers.go b/internal/jellycompat/livetv_handlers.go
 new file mode 100644
-index 00000000..7fd1d181
+index 000000000..7fd1d1816
 --- /dev/null
 +++ b/internal/jellycompat/livetv_handlers.go
 @@ -0,0 +1,416 @@
@@ -3379,7 +3379,7 @@ index 00000000..7fd1d181
 +}
 diff --git a/internal/jellycompat/livetv_handlers_test.go b/internal/jellycompat/livetv_handlers_test.go
 new file mode 100644
-index 00000000..181a3f72
+index 000000000..181a3f729
 --- /dev/null
 +++ b/internal/jellycompat/livetv_handlers_test.go
 @@ -0,0 +1,601 @@
@@ -3986,7 +3986,7 @@ index 00000000..181a3f72
 +}
 diff --git a/internal/jellycompat/livetv_id.go b/internal/jellycompat/livetv_id.go
 new file mode 100644
-index 00000000..5ab6c95c
+index 000000000..5ab6c95c4
 --- /dev/null
 +++ b/internal/jellycompat/livetv_id.go
 @@ -0,0 +1,142 @@
@@ -4134,7 +4134,7 @@ index 00000000..5ab6c95c
 +}
 diff --git a/internal/jellycompat/livetv_id_test.go b/internal/jellycompat/livetv_id_test.go
 new file mode 100644
-index 00000000..257e5ca6
+index 000000000..257e5ca68
 --- /dev/null
 +++ b/internal/jellycompat/livetv_id_test.go
 @@ -0,0 +1,102 @@
@@ -4242,7 +4242,7 @@ index 00000000..257e5ca6
 +}
 diff --git a/internal/jellycompat/livetv_mapping.go b/internal/jellycompat/livetv_mapping.go
 new file mode 100644
-index 00000000..e2809650
+index 000000000..e28096508
 --- /dev/null
 +++ b/internal/jellycompat/livetv_mapping.go
 @@ -0,0 +1,221 @@
@@ -4469,7 +4469,7 @@ index 00000000..e2809650
 +}
 diff --git a/internal/jellycompat/livetv_mapping_test.go b/internal/jellycompat/livetv_mapping_test.go
 new file mode 100644
-index 00000000..7fc677c6
+index 000000000..7fc677c6d
 --- /dev/null
 +++ b/internal/jellycompat/livetv_mapping_test.go
 @@ -0,0 +1,65 @@
@@ -4540,7 +4540,7 @@ index 00000000..7fc677c6
 +}
 diff --git a/internal/jellycompat/livetv_peruser_test.go b/internal/jellycompat/livetv_peruser_test.go
 new file mode 100644
-index 00000000..3482b6f3
+index 000000000..3482b6f3f
 --- /dev/null
 +++ b/internal/jellycompat/livetv_peruser_test.go
 @@ -0,0 +1,221 @@
@@ -4767,7 +4767,7 @@ index 00000000..3482b6f3
 +}
 diff --git a/internal/jellycompat/livetv_plugins.go b/internal/jellycompat/livetv_plugins.go
 new file mode 100644
-index 00000000..64d3b5bd
+index 000000000..64d3b5bd9
 --- /dev/null
 +++ b/internal/jellycompat/livetv_plugins.go
 @@ -0,0 +1,188 @@
@@ -4961,7 +4961,7 @@ index 00000000..64d3b5bd
 +}
 diff --git a/internal/jellycompat/livetv_plugins_test.go b/internal/jellycompat/livetv_plugins_test.go
 new file mode 100644
-index 00000000..42cab81d
+index 000000000..42cab81d6
 --- /dev/null
 +++ b/internal/jellycompat/livetv_plugins_test.go
 @@ -0,0 +1,291 @@
@@ -5258,7 +5258,7 @@ index 00000000..42cab81d
 +}
 diff --git a/internal/jellycompat/livetv_prefs.go b/internal/jellycompat/livetv_prefs.go
 new file mode 100644
-index 00000000..88804cdb
+index 000000000..88804cdbc
 --- /dev/null
 +++ b/internal/jellycompat/livetv_prefs.go
 @@ -0,0 +1,356 @@
@@ -5620,7 +5620,7 @@ index 00000000..88804cdb
 +}
 diff --git a/internal/jellycompat/livetv_prefs_test.go b/internal/jellycompat/livetv_prefs_test.go
 new file mode 100644
-index 00000000..089976ce
+index 000000000..089976cee
 --- /dev/null
 +++ b/internal/jellycompat/livetv_prefs_test.go
 @@ -0,0 +1,507 @@
@@ -6133,7 +6133,7 @@ index 00000000..089976ce
 +}
 diff --git a/internal/jellycompat/livetv_programs.go b/internal/jellycompat/livetv_programs.go
 new file mode 100644
-index 00000000..57b49aff
+index 000000000..57b49aff2
 --- /dev/null
 +++ b/internal/jellycompat/livetv_programs.go
 @@ -0,0 +1,301 @@
@@ -6440,7 +6440,7 @@ index 00000000..57b49aff
 +}
 diff --git a/internal/jellycompat/livetv_provider.go b/internal/jellycompat/livetv_provider.go
 new file mode 100644
-index 00000000..a8554c6a
+index 000000000..a8554c6ab
 --- /dev/null
 +++ b/internal/jellycompat/livetv_provider.go
 @@ -0,0 +1,678 @@
@@ -7124,7 +7124,7 @@ index 00000000..a8554c6a
 +}
 diff --git a/internal/jellycompat/livetv_provider_test.go b/internal/jellycompat/livetv_provider_test.go
 new file mode 100644
-index 00000000..c8454f6a
+index 000000000..c8454f6a3
 --- /dev/null
 +++ b/internal/jellycompat/livetv_provider_test.go
 @@ -0,0 +1,882 @@
@@ -8012,7 +8012,7 @@ index 00000000..c8454f6a
 +}
 diff --git a/internal/jellycompat/livetv_routes.go b/internal/jellycompat/livetv_routes.go
 new file mode 100644
-index 00000000..d886bb0f
+index 000000000..d886bb0fe
 --- /dev/null
 +++ b/internal/jellycompat/livetv_routes.go
 @@ -0,0 +1,152 @@
@@ -8170,7 +8170,7 @@ index 00000000..d886bb0f
 +}
 diff --git a/internal/jellycompat/livetv_routes_test.go b/internal/jellycompat/livetv_routes_test.go
 new file mode 100644
-index 00000000..2455ebba
+index 000000000..2455ebba8
 --- /dev/null
 +++ b/internal/jellycompat/livetv_routes_test.go
 @@ -0,0 +1,39 @@
@@ -8215,7 +8215,7 @@ index 00000000..2455ebba
 +}
 diff --git a/internal/jellycompat/livetv_sessions.go b/internal/jellycompat/livetv_sessions.go
 new file mode 100644
-index 00000000..1df2dc20
+index 000000000..1df2dc20e
 --- /dev/null
 +++ b/internal/jellycompat/livetv_sessions.go
 @@ -0,0 +1,217 @@
@@ -8438,7 +8438,7 @@ index 00000000..1df2dc20
 +}
 diff --git a/internal/jellycompat/livetv_sessions_test.go b/internal/jellycompat/livetv_sessions_test.go
 new file mode 100644
-index 00000000..3bb032a9
+index 000000000..3bb032a9e
 --- /dev/null
 +++ b/internal/jellycompat/livetv_sessions_test.go
 @@ -0,0 +1,199 @@
@@ -8643,7 +8643,7 @@ index 00000000..3bb032a9
 +}
 diff --git a/internal/jellycompat/livetv_stream.go b/internal/jellycompat/livetv_stream.go
 new file mode 100644
-index 00000000..884cbfeb
+index 000000000..884cbfeb3
 --- /dev/null
 +++ b/internal/jellycompat/livetv_stream.go
 @@ -0,0 +1,851 @@
@@ -9500,7 +9500,7 @@ index 00000000..884cbfeb
 +}
 diff --git a/internal/jellycompat/livetv_stream_test.go b/internal/jellycompat/livetv_stream_test.go
 new file mode 100644
-index 00000000..668f66d8
+index 000000000..668f66d82
 --- /dev/null
 +++ b/internal/jellycompat/livetv_stream_test.go
 @@ -0,0 +1,859 @@
@@ -10365,7 +10365,7 @@ index 00000000..668f66d8
 +}
 diff --git a/internal/jellycompat/livetv_watch_test.go b/internal/jellycompat/livetv_watch_test.go
 new file mode 100644
-index 00000000..ee1bf6ed
+index 000000000..ee1bf6ed0
 --- /dev/null
 +++ b/internal/jellycompat/livetv_watch_test.go
 @@ -0,0 +1,115 @@
@@ -10485,7 +10485,7 @@ index 00000000..ee1bf6ed
 +	}
 +}
 diff --git a/internal/jellycompat/path_normalization.go b/internal/jellycompat/path_normalization.go
-index 1a9eda24..40ab6950 100644
+index 1a9eda247..40ab69506 100644
 --- a/internal/jellycompat/path_normalization.go
 +++ b/internal/jellycompat/path_normalization.go
 @@ -83,6 +83,8 @@ var compatPathSegments = map[string]string{
@@ -10498,10 +10498,10 @@ index 1a9eda24..40ab6950 100644
  
  func normalizeCompatPathMiddleware(next http.Handler) http.Handler {
 diff --git a/internal/jellycompat/router.go b/internal/jellycompat/router.go
-index 3311c926..01f4e811 100644
+index 3e32ef6e5..5ebf75f18 100644
 --- a/internal/jellycompat/router.go
 +++ b/internal/jellycompat/router.go
-@@ -258,6 +258,13 @@ func NewRouter(deps Dependencies) chi.Router {
+@@ -259,6 +259,13 @@ func NewRouter(deps Dependencies) chi.Router {
  	imagesHandler.userAvatars = userAvatars
  	authHandler.avatars = userAvatars
  	displayPrefsHandler := NewDisplayPreferencesHandler(deps.UserStoreProvider)
@@ -10515,7 +10515,7 @@ index 3311c926..01f4e811 100644
  	recsHandler := NewRecommendationsHandler(deps.RecommendationReader, deps.ItemRepo, deps.DetailSvc, deps.UserDataService, deps.IDCodec, deps.Config, deps.AccessFilterFn)
  	recsHandler.mapper.ratings = shownRatings
  
-@@ -301,6 +308,8 @@ func NewRouter(deps Dependencies) chi.Router {
+@@ -302,6 +309,8 @@ func NewRouter(deps Dependencies) chi.Router {
  		r.Group(func(r chi.Router) {
  			r.Use(RequireSessionOrAPIKeySession(deps.Authenticator, adminAPIKeyAuth))
  			r.Use(rateLimit)
@@ -10524,8 +10524,8 @@ index 3311c926..01f4e811 100644
  			r.Get("/Users/Me", authHandler.HandleCurrentUser)
  			r.Get("/Users", authHandler.HandleUsers)
  			r.Get("/Users/{id}", authHandler.HandleUserByID)
-@@ -411,6 +420,8 @@ func NewRouter(deps Dependencies) chi.Router {
- 	r.Group(func(r chi.Router) {
+@@ -413,6 +422,8 @@ func NewRouter(deps Dependencies) chi.Router {
+ 		r.Use(compatMediaCacheControl)
  		r.Use(PlaybackSessionAuth(deps.SessionStore, deps.PlaybackStore, adminAPIKeyAuth, deps.SettingsRepo))
  		r.Use(rateLimit)
 +		r.Use(liveTV.interceptStreams) // theramindex fork: Live TV direct streams (livetv_routes.go)
@@ -10534,10 +10534,10 @@ index 3311c926..01f4e811 100644
  		r.Get("/Items/{id}/Download", observeCompat(deps.StreamTelemetry, http.MethodGet, "/Items/{id}/Download", playbackHandler.HandleDownload))
  		r.Method(http.MethodHead, "/Videos/{id}/stream", observeCompat(deps.StreamTelemetry, http.MethodHead, "/Videos/{id}/stream", playbackHandler.HandleVideoStream))
 diff --git a/internal/jellycompat/server.go b/internal/jellycompat/server.go
-index bb715ded..3abf782e 100644
+index 5b2b02c3c..c9d102705 100644
 --- a/internal/jellycompat/server.go
 +++ b/internal/jellycompat/server.go
-@@ -216,6 +216,9 @@ type Dependencies struct {
+@@ -225,6 +225,9 @@ type Dependencies struct {
  	SubtitlePlaySync subtitles.PlaySyncer
  	// Trickplay serves seek-bar preview sheets; nil answers 404.
  	Trickplay TrickplaySheets
@@ -10551,10 +10551,10 @@ index bb715ded..3abf782e 100644
 2.43.0
 
 
-From 962a84dbcfb6a5f02f218536d6864cc3db9a2e5e Mon Sep 17 00:00:00 2001
+From 52a8b72e287246e41fdca87307757b0f0d626bf7 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Sat, 7 Nov 2026 23:06:56 +0000
-Subject: [PATCH 2/3] Live TV bridge: always send MediaStreams on live sources
+Subject: [PATCH 2/4] Live TV bridge: always send MediaStreams on live sources
 
 Jellyfin Web reads mediaSource.MediaStreams[...] without a nil check when it
 starts playback, so channels failed with its generic playback error.
@@ -10564,7 +10564,7 @@ starts playback, so channels failed with its generic playback error.
  2 files changed, 24 insertions(+), 6 deletions(-)
 
 diff --git a/internal/jellycompat/livetv_stream.go b/internal/jellycompat/livetv_stream.go
-index 884cbfeb..5105ecd6 100644
+index 884cbfeb3..5105ecd63 100644
 --- a/internal/jellycompat/livetv_stream.go
 +++ b/internal/jellycompat/livetv_stream.go
 @@ -311,12 +311,15 @@ func livePlaylistPath(channelID, playSessionID string) string {
@@ -10590,7 +10590,7 @@ index 884cbfeb..5105ecd6 100644
  		MediaAttachments:       []map[string]any{},
  		TranscodingSubProtocol: liveTVContainerHLS,
 diff --git a/internal/jellycompat/livetv_stream_test.go b/internal/jellycompat/livetv_stream_test.go
-index 668f66d8..9fb8977e 100644
+index 668f66d82..9fb8977ef 100644
 --- a/internal/jellycompat/livetv_stream_test.go
 +++ b/internal/jellycompat/livetv_stream_test.go
 @@ -857,3 +857,18 @@ func TestLiveHLSRelayPromotedHostsUsePublicPool(t *testing.T) {
@@ -10616,10 +10616,10 @@ index 668f66d8..9fb8977e 100644
 2.43.0
 
 
-From 7232e3c0a6f34ddf26d9cd14d9702e52e5f2922b Mon Sep 17 00:00:00 2001
+From f23bfeea7d45b31b1c2a3dba2b7ff945aea25c7e Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Tue, 1 Dec 2026 16:38:51 +0000
-Subject: [PATCH 3/3] Live TV bridge: accept the guide's comma-separated
+Subject: [PATCH 3/4] Live TV bridge: accept the guide's comma-separated
  channel list
 
 Jellyfin Web's guide posts /LiveTv/Programs with "channelIds" as one
@@ -10633,7 +10633,7 @@ stayed empty.
  2 files changed, 34 insertions(+), 3 deletions(-)
 
 diff --git a/internal/jellycompat/livetv_guide.go b/internal/jellycompat/livetv_guide.go
-index c7f22ed3..a8dcd92c 100644
+index c7f22ed33..a8dcd92c2 100644
 --- a/internal/jellycompat/livetv_guide.go
 +++ b/internal/jellycompat/livetv_guide.go
 @@ -140,7 +140,7 @@ type liveProgramsQuery struct {
@@ -10679,7 +10679,7 @@ index c7f22ed3..a8dcd92c 100644
  
  func parseLiveProgramsQuery(r *http.Request) (liveProgramsQuery, error) {
 diff --git a/internal/jellycompat/livetv_guide_test.go b/internal/jellycompat/livetv_guide_test.go
-index 8f434dfc..527125e5 100644
+index 8f434dfc4..527125e56 100644
 --- a/internal/jellycompat/livetv_guide_test.go
 +++ b/internal/jellycompat/livetv_guide_test.go
 @@ -94,6 +94,15 @@ func TestLiveTVProgramsGuideGrid(t *testing.T) {
@@ -10698,6 +10698,80 @@ index 8f434dfc..527125e5 100644
  }
  
  func TestLiveTVProgramsRowsFilterByClass(t *testing.T) {
+-- 
+2.43.0
+
+
+From 6e987e30a34d7939395c908c3ee09c217a05691f Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 10 Dec 2026 21:47:31 +0000
+Subject: [PATCH 4/4] Live TV bridge: send private, no-store on the relayed
+ playlist
+
+Silo now wraps authorized Jellyfin media routes in compatMediaCacheControl,
+which upgrades Cache-Control to "private, no-store". The bridge's HLS relay
+test compared the header to exactly "no-store" and failed. The playlist now
+sets the same policy itself, and the test checks the property that matters
+(no-store, nothing public) instead of one exact string.
+---
+ internal/jellycompat/livetv_stream.go      |  4 +++-
+ internal/jellycompat/livetv_stream_test.go | 21 ++++++++++++++++++++-
+ 2 files changed, 23 insertions(+), 2 deletions(-)
+
+diff --git a/internal/jellycompat/livetv_stream.go b/internal/jellycompat/livetv_stream.go
+index 5105ecd63..9b1548f7d 100644
+--- a/internal/jellycompat/livetv_stream.go
++++ b/internal/jellycompat/livetv_stream.go
+@@ -708,7 +708,9 @@ func (h *liveTVHandlers) relayPlaylist(w http.ResponseWriter, r *http.Request, p
+ 		return
+ 	}
+ 	w.Header().Set("Content-Type", "application/vnd.apple.mpegurl")
+-	w.Header().Set("Cache-Control", "no-store")
++	// Same policy Silo applies to every authorized media route
++	// (compatMediaCacheControl): never stored, by browsers or shared caches.
++	w.Header().Set("Cache-Control", "private, no-store")
+ 	w.WriteHeader(http.StatusOK)
+ 	_, _ = w.Write(body)
+ }
+diff --git a/internal/jellycompat/livetv_stream_test.go b/internal/jellycompat/livetv_stream_test.go
+index 9fb8977ef..84f7f62d2 100644
+--- a/internal/jellycompat/livetv_stream_test.go
++++ b/internal/jellycompat/livetv_stream_test.go
+@@ -357,6 +357,25 @@ func relayPath(t *testing.T, servedAt, ref string) string {
+ 	return base.ResolveReference(r).String()
+ }
+ 
++// cacheControlForbidsStorage reports whether the Cache-Control values keep a
++// live playlist out of every cache: no-store present and nothing public.
++// Silo's own media-route policy may add directives (private, no-transform),
++// so the test checks the property instead of one exact header string.
++func cacheControlForbidsStorage(values []string) bool {
++	noStore := false
++	for _, v := range values {
++		for _, d := range strings.Split(v, ",") {
++			switch strings.ToLower(strings.TrimSpace(d)) {
++			case "no-store":
++				noStore = true
++			case "public":
++				return false
++			}
++		}
++	}
++	return noStore
++}
++
+ func playlistURIs(body string) []string {
+ 	var out []string
+ 	for _, line := range strings.Split(body, "\n") {
+@@ -393,7 +412,7 @@ func TestLivePlaybackInfoBrowserGetsHLSRelay(t *testing.T) {
+ 
+ 	rec = serveLiveMedia(t, env.router, http.MethodGet, src.TranscodingURL)
+ 	if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "application/vnd.apple.mpegurl" ||
+-		rec.Header().Get("Cache-Control") != "no-store" || rec.Header().Get("Content-Encoding") != "" {
++		!cacheControlForbidsStorage(rec.Header().Values("Cache-Control")) || rec.Header().Get("Content-Encoding") != "" {
+ 		t.Fatalf("playlist = %d %v %s", rec.Code, rec.Header(), rec.Body.String())
+ 	}
+ 	assertNoProviderURL(t, p, "playlist", rec.Body.String())
 -- 
 2.43.0
 
