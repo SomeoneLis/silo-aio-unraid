@@ -81,6 +81,10 @@ ENV PORT=8090
 # into the image so no secret ends up in a public image layer.
 ENV REDIS_URL=redis://127.0.0.1:6379
 ENV S6_BEHAVIOUR_IF_STAGE2_FAILS=2
+# Give services up to 25 s to stop before s6 kills them (default 3 s), so
+# PostgreSQL can finish its shutdown checkpoint. Docker's own stop timeout
+# must be longer than this: the template sets --stop-timeout=60.
+ENV S6_SERVICES_GRACETIME=25000
 
 # 1. Install PostgreSQL 18, Redis, FFmpeg, jellyfin-ffmpeg 8, libvips, GPU drivers,
 #    git, Node.js 24, and xz-utils. Node.js 24 matches the official image:

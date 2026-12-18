@@ -110,13 +110,50 @@ if ! grep -q "^password_encryption = scram-sha-256" "$PGDATA/postgresql.conf" 2>
     echo "password_encryption = scram-sha-256" >> "$PGDATA/postgresql.conf"
 fi
 
-# Start PG to provision roles/db/extensions, then stop it.
-su postgres -c "$PGBIN/pg_ctl -D $PGDATA -l $PGDATA/logfile -w start"
+# --- Start PG to provision roles/db/extensions, then stop it. ---
+# After an unclean shutdown PostgreSQL first replays its write-ahead log (crash
+# recovery). After heavy writes, such as a large library scan, that can take
+# several minutes on Unraid storage. pg_ctl -w gives up after 60 seconds; the
+# container then stopped, recovery was killed half way, and the next start had
+# to begin it again, so the container never came up. Instead, wait as long as
+# PostgreSQL is alive and still working, and show its progress.
+postgres_running() {
+    local comm
+    for comm in /proc/[0-9]*/comm; do
+        [ "$(cat "$comm" 2>/dev/null)" = "postgres" ] && return 0
+    done
+    return 1
+}
 
-until "$PGBIN/pg_isready" -h 127.0.0.1 -p 5432; do
-  echo "Waiting for PostgreSQL database..."
-  sleep 1
+# Nothing else runs PostgreSQL in a container that is only starting, so a
+# postmaster.pid left behind is from an earlier container and is stale.
+if [ -f "$PGDATA/postmaster.pid" ] && ! postgres_running; then
+    echo "Removing stale postmaster.pid left by an unclean shutdown."
+    rm -f "$PGDATA/postmaster.pid"
+fi
+
+su postgres -c "$PGBIN/pg_ctl -D $PGDATA -l $PG_LOG -W start"
+
+PG_START_TIMEOUT="${PG_START_TIMEOUT:-1800}"
+waited=0
+until "$PGBIN/pg_isready" -q -h 127.0.0.1 -p 5432; do
+    if ! postgres_running; then
+        echo "FATAL: PostgreSQL stopped while starting. Last lines of $PG_LOG:"
+        tail -n 30 "$PG_LOG" 2>/dev/null || true
+        exit 1
+    fi
+    if [ "$waited" -ge "$PG_START_TIMEOUT" ]; then
+        echo "FATAL: PostgreSQL was not ready after ${PG_START_TIMEOUT}s. Last lines of $PG_LOG:"
+        tail -n 30 "$PG_LOG" 2>/dev/null || true
+        exit 1
+    fi
+    if [ "$waited" -gt 0 ] && [ $((waited % 15)) -eq 0 ]; then
+        echo "Waiting for PostgreSQL (${waited}s, do not stop the container): $(tail -n 1 "$PG_LOG" 2>/dev/null)"
+    fi
+    sleep 1
+    waited=$((waited + 1))
 done
+echo "PostgreSQL is ready (after ${waited}s)."
 
 # All provisioning connects over TCP as postgres with its password.
 PSQL_SUPER="$PGBIN/psql -h 127.0.0.1 -U postgres"
@@ -147,6 +184,6 @@ done
 run_super "-d silo -c \"CREATE EXTENSION IF NOT EXISTS vector; CREATE EXTENSION IF NOT EXISTS citext;\"" || echo "WARNING: extension creation returned non-zero."
 run_super "-d silo -c \"DELETE FROM settings WHERE key = 'notifications.web_push.vapid_keypair';\"" 2>/dev/null || true
 
-su postgres -c "$PGBIN/pg_ctl -D $PGDATA -m fast -w stop"
+su postgres -c "$PGBIN/pg_ctl -D $PGDATA -m fast -w -t 300 stop"
 
 echo "Init complete."

@@ -12,8 +12,14 @@
   <Support>https://github.com/Silo-Server/silo-server/issues</Support>
   <TemplateURL>https://raw.githubusercontent.com/SomeoneLis/silo-aio-unraid/main/templates/silo-aio.xml</TemplateURL>
   <Shell>bash</Shell>
+  <ExtraParams>--stop-timeout=60</ExtraParams>
   <Date>2026-08-26</Date>
   <Changes>
+### 2026-12-18
+- PostgreSQL now shuts down cleanly when the container stops or updates, so it no longer needs crash recovery on the next start.
+- Startup waits for PostgreSQL crash recovery to finish and shows its progress, instead of giving up after 60 seconds ("pg_ctl: server did not start in time").
+- Added --stop-timeout=60 so Docker gives the container time to stop cleanly.
+
 ### 2026-11-30
 - Silo now compiled from official source with the Live TV bridge patch (Jellyfin clients see Live TV channels), instead of copying the upstream binary.
 - Added port 8096 (Jellyfin-compat server) for Jellyfin apps.

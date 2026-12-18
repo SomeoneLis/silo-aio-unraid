@@ -1,2 +1,8 @@
 #!/command/with-contenv bash
-exec su postgres -c "/usr/lib/postgresql/18/bin/postgres -D /var/lib/silo/postgres"
+# Run postgres directly as the postgres user. The old `su postgres -c` wrapper
+# caught the stop signal itself and killed postgres 2 seconds later, so every
+# container stop or update left the database needing crash recovery.
+# s6-setuidgid execs postgres in place, so s6's stop signal (down-signal:
+# SIGINT, a fast shutdown that disconnects clients and writes a checkpoint)
+# reaches postgres itself.
+exec /command/s6-setuidgid postgres /usr/lib/postgresql/18/bin/postgres -D /var/lib/silo/postgres
