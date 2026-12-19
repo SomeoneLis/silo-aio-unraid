@@ -24,6 +24,36 @@ jobs:
         run: |
           echo "REPO_OWNER=${GITHUB_REPOSITORY_OWNER,,}" >> ${GITHUB_ENV}
 
+      # Logged in before the checks, so they can read the published (private) image.
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      # yt-dlp and Deno for the Music plugin's YouTube Music source. Exact tags are
+      # passed to the build, so a new release changes the Dockerfile layer instead
+      # of a cached "latest" download being reused.
+      - name: Resolve yt-dlp and Deno Releases
+        id: tools
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          YTDLP="$(gh api repos/yt-dlp/yt-dlp/releases/latest --jq .tag_name)"
+          DENO="$(gh api repos/denoland/deno/releases/latest --jq .tag_name)"
+          if [ -z "$YTDLP" ] || [ -z "$DENO" ]; then
+            echo "::error::Could not resolve the latest yt-dlp or Deno release."
+            exit 1
+          fi
+          echo "Latest yt-dlp: $YTDLP, latest Deno: $DENO"
+          echo "YTDLP_VERSION=$YTDLP" >> "$GITHUB_OUTPUT"
+          echo "DENO_VERSION=$DENO" >> "$GITHUB_OUTPUT"
+
       - name: Check for Upstream Base Image Updates
         if: github.event_name == 'schedule'
         id: check
@@ -32,20 +62,40 @@ jobs:
           base-image: ghcr.io/silo-server/silo-server:latest
           image: ghcr.io/${{ env.REPO_OWNER }}/silo-aio:latest
 
+      # YouTube changes often and yt-dlp releases follow, so a new yt-dlp (or Deno)
+      # release is a reason to rebuild even when Silo itself has not changed.
+      - name: Check yt-dlp and Deno in the Published Image
+        if: github.event_name == 'schedule'
+        id: toolcheck
+        run: |
+          set -uo pipefail
+          FULL="$(docker buildx imagetools inspect "ghcr.io/${REPO_OWNER}/silo-aio:latest" --format '{{ json . }}' 2>/dev/null || true)"
+          label() {
+            printf '%s' "$FULL" | jq -r --arg k "$1" \
+              '[.. | objects | .Labels? // empty | .[$k]? // empty] | first // empty' 2>/dev/null || true
+          }
+          HAVE_YTDLP="$(label io.silo-aio.yt-dlp-version)"
+          HAVE_DENO="$(label io.silo-aio.deno-version)"
+          echo "Published image: yt-dlp '${HAVE_YTDLP}', Deno '${HAVE_DENO}'"
+          if [ "$HAVE_YTDLP" != "${{ steps.tools.outputs.YTDLP_VERSION }}" ] || \
+             [ "$HAVE_DENO" != "${{ steps.tools.outputs.DENO_VERSION }}" ]; then
+            echo "needs-updating=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "needs-updating=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Determine Build Trigger Status
         id: build_decision
         run: |
-          if [ "${{ github.event_name }}" != "schedule" ] || [ "${{ steps.check.outputs.needs-updating }}" == "true" ]; then
+          if [ "${{ github.event_name }}" != "schedule" ] \
+             || [ "${{ steps.check.outputs.needs-updating }}" == "true" ] \
+             || [ "${{ steps.toolcheck.outputs.needs-updating }}" == "true" ]; then
             echo "SHOULD_BUILD=true" >> ${GITHUB_ENV}
             echo "Build condition met: proceeding with container build."
           else
             echo "SHOULD_BUILD=false" >> ${GITHUB_ENV}
-            echo "No upstream updates detected. Skipping build step."
+            echo "No upstream, yt-dlp or Deno updates detected. Skipping build step."
           fi
-
-      - name: Set up Docker Buildx
-        if: env.SHOULD_BUILD == 'true'
-        uses: docker/setup-buildx-action@v3
 
       - name: Resolve Upstream Silo Source Commit
         if: env.SHOULD_BUILD == 'true'
@@ -81,14 +131,6 @@ jobs:
           echo "Resolved upstream Silo source commit: $REV"
           echo "SILO_REF=$REV" >> "$GITHUB_OUTPUT"
 
-      - name: Log in to GitHub Container Registry
-        if: env.SHOULD_BUILD == 'true'
-        uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
       - name: Build and Push Docker Image
         if: env.SHOULD_BUILD == 'true'
         uses: docker/build-push-action@v5
@@ -97,6 +139,8 @@ jobs:
           push: true
           build-args: |
             SILO_REF=${{ steps.resolve.outputs.SILO_REF }}
+            YTDLP_VERSION=${{ steps.tools.outputs.YTDLP_VERSION }}
+            DENO_VERSION=${{ steps.tools.outputs.DENO_VERSION }}
           tags: |
             ghcr.io/${{ env.REPO_OWNER }}/silo-aio:latest
           cache-from: type=gha

@@ -116,6 +116,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends curl gnupg ca-c
     findutils \
     tar \
     xz-utils \
+    unzip \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/* /root/.npm
 
@@ -146,17 +147,54 @@ RUN mkdir -p /app \
 COPY --from=silo-build /silo /app/silo
 RUN chmod +x /app/silo
 
-# Fail the build, rather than publish a broken image, when Silo or
-# jellyfin-ffmpeg is missing a shared library or does not start.
+# 4b. yt-dlp and Deno for the Music plugin's YouTube Music source (the plugin's
+#     SETUP.md, "Sources"). The plugin finds both on the PATH. yt-dlp_linux is
+#     the standalone build: it needs no Python and includes the YouTube
+#     JavaScript solver that Deno runs.
+#     The workflow passes the newest release tags, so each new yt-dlp or Deno
+#     release changes this layer and is picked up; a plain "latest" URL would be
+#     served from the build cache forever. Built without the arguments, the
+#     latest releases are used. Each download is checked against the checksum
+#     its project publishes.
+ARG YTDLP_VERSION=
+ARG DENO_VERSION=
+RUN set -eu; \
+    cd /tmp; \
+    if [ -n "$YTDLP_VERSION" ]; then y="https://github.com/yt-dlp/yt-dlp/releases/download/$YTDLP_VERSION"; \
+    else y="https://github.com/yt-dlp/yt-dlp/releases/latest/download"; fi; \
+    curl -fsSL -o yt-dlp_linux "$y/yt-dlp_linux"; \
+    curl -fsSL -o yt-dlp.sums "$y/SHA2-256SUMS"; \
+    want="$(awk '$2 == "yt-dlp_linux" || $2 == "*yt-dlp_linux" {print $1}' yt-dlp.sums)"; \
+    [ -n "$want" ] || { echo "yt-dlp_linux is not listed in SHA2-256SUMS" >&2; exit 1; }; \
+    echo "$want  yt-dlp_linux" | sha256sum -c -; \
+    install -m 0755 yt-dlp_linux /usr/local/bin/yt-dlp; \
+    if [ -n "$DENO_VERSION" ]; then d="https://github.com/denoland/deno/releases/download/$DENO_VERSION"; \
+    else d="https://github.com/denoland/deno/releases/latest/download"; fi; \
+    curl -fsSL -o deno.zip "$d/deno-x86_64-unknown-linux-gnu.zip"; \
+    curl -fsSL -o deno.sum "$d/deno-x86_64-unknown-linux-gnu.zip.sha256sum"; \
+    want="$(grep -oiE '[0-9a-f]{64}' deno.sum | head -n 1 | tr 'A-F' 'a-f')"; \
+    [ -n "$want" ] || { echo "no checksum in deno-x86_64-unknown-linux-gnu.zip.sha256sum" >&2; exit 1; }; \
+    echo "$want  deno.zip" | sha256sum -c -; \
+    unzip -o -q deno.zip -d /usr/local/bin; \
+    chmod 0755 /usr/local/bin/deno; \
+    rm -f yt-dlp_linux yt-dlp.sums deno.zip deno.sum
+LABEL io.silo-aio.yt-dlp-version="${YTDLP_VERSION}" \
+      io.silo-aio.deno-version="${DENO_VERSION}"
+
+# Fail the build, rather than publish a broken image, when Silo,
+# jellyfin-ffmpeg, yt-dlp or Deno is missing a shared library or does not start.
 RUN set -e; \
-    for bin in /app/silo /usr/lib/jellyfin-ffmpeg/ffmpeg /usr/lib/jellyfin-ffmpeg/ffprobe; do \
+    for bin in /app/silo /usr/lib/jellyfin-ffmpeg/ffmpeg /usr/lib/jellyfin-ffmpeg/ffprobe /usr/local/bin/deno; do \
       if ldd "$bin" | grep "not found"; then echo "missing libraries for $bin" >&2; exit 1; fi; \
     done; \
     /usr/lib/jellyfin-ffmpeg/ffmpeg -hide_banner -version | head -n 1; \
     /usr/lib/jellyfin-ffmpeg/ffmpeg -hide_banner -f lavfi -i testsrc2=size=320x180:rate=25 -t 1 \
       -c:v libx264 -preset ultrafast -f mpegts -y /dev/null; \
     node --version; npm --version; \
-    [ "$(node -p 'process.versions.node.split(".")[0]')" -ge 24 ] || { echo "Node.js 24 or later is needed to build Jellyfin Web 12" >&2; exit 1; }
+    [ "$(node -p 'process.versions.node.split(".")[0]')" -ge 24 ] || { echo "Node.js 24 or later is needed to build Jellyfin Web 12" >&2; exit 1; }; \
+    echo "yt-dlp $(yt-dlp --version)"; \
+    deno --version | head -n 1; \
+    deno eval 'console.log("deno runs JavaScript")'
 
 # 5. Copy s6 service definitions and scripts from rootfs/
 COPY rootfs/ /

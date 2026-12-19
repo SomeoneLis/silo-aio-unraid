@@ -15,6 +15,9 @@
   <ExtraParams>--stop-timeout=60</ExtraParams>
   <Date>2026-08-26</Date>
   <Changes>
+### 2026-12-19
+- Added yt-dlp and Deno for the Music plugin's YouTube Music source. The image rebuilds when either has a new release, so yt-dlp stays current.
+
 ### 2026-12-18
 - PostgreSQL now shuts down cleanly when the container stops or updates, so it no longer needs crash recovery on the next start.
 - Startup waits for PostgreSQL crash recovery to finish and shows its progress, instead of giving up after 60 seconds ("pg_ctl: server did not start in time").
