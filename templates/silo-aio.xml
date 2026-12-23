@@ -15,6 +15,9 @@
   <ExtraParams>--stop-timeout=60</ExtraParams>
   <Date>2026-08-26</Date>
   <Changes>
+### 2026-12-23
+- Fixed the image build after the official Silo image started shipping its own libvips built for a newer Debian; the AIO image keeps using its own libvips.
+
 ### 2026-12-19
 - Added yt-dlp and Deno for the Music plugin's YouTube Music source. The image rebuilds when either has a new release, so yt-dlp stays current.
 

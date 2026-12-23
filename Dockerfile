@@ -135,11 +135,16 @@ RUN curl -sL https://github.com/meilisearch/meilisearch/releases/download/v1.13.
 #    the Live TV plugin at /usr/lib/jellyfin-ffmpeg/ffmpeg) is installed by apt
 #    in step 1, not copied: binaries from the trixie-based official image do not
 #    run on this bookworm image.
+#    For the same reason /usr/local/lib is NOT copied. Since 21 Dec 2026 the
+#    official image keeps its own libvips 8.19 there, built for trixie (glibc
+#    2.38+); copied in, it shadowed bookworm's libvips42 and /app/silo could
+#    not load it. The patched binary is built against bookworm's libvips-dev
+#    and uses the libvips42 package installed in step 1. (libvips 8.14 is
+#    older than the 8.15-8.17 resize bug upstream's own build works around.)
 COPY --from=silo-official / /silo-src/
 RUN mkdir -p /app \
     && if [ -d "/silo-src/app" ]; then cp -rn /silo-src/app/* /app/ 2>/dev/null || true; fi \
     && if [ -d "/silo-src/web" ]; then cp -rn /silo-src/web /app/ 2>/dev/null || true; fi \
-    && if [ -d "/silo-src/usr/local/lib" ]; then cp -rn /silo-src/usr/local/lib/* /usr/local/lib/ 2>/dev/null || true; fi \
     && rm -rf /silo-src /root/.npm \
     && ldconfig
 
